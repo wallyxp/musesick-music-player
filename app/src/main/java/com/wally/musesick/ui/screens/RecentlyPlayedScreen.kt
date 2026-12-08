@@ -42,6 +42,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.wally.musesick.ui.components.AppleMenuBg
+import com.wally.musesick.ui.components.AppleMenuDestructiveRed
+import com.wally.musesick.ui.components.AppleMenuMutedText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,8 +102,21 @@ fun RecentlyPlayedScreen(
     if (showClearConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            title = { Text("Clear History") },
-            text = { Text("Are you sure you want to clear your recently played songs?") },
+            containerColor = AppleMenuBg,
+            shape = RoundedCornerShape(18.dp),
+            title = {
+                Text(
+                    text = "Clear History",
+                    color = androidx.compose.ui.graphics.Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to clear your recently played songs?",
+                    color = AppleMenuMutedText
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -108,12 +124,12 @@ fun RecentlyPlayedScreen(
                         onClearAll()
                     }
                 ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                    Text("Clear", color = AppleMenuDestructiveRed, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = AppleMenuMutedText)
                 }
             }
         )

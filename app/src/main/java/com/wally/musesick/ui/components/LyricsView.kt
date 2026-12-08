@@ -165,6 +165,7 @@ fun LyricsView(
             is LyricsUiState.Success -> {
                 SynchronizedLyricsList(
                     lyrics = lyricsState.lyrics,
+                    source = lyricsState.source,
                     currentTimeMs = currentTimeMs,
                     onSeekTo = onSeekTo,
                     textColor = textColor
@@ -177,6 +178,7 @@ fun LyricsView(
 @Composable
 private fun SynchronizedLyricsList(
     lyrics: List<LyricLine>,
+    source: String?,
     currentTimeMs: Long,
     onSeekTo: (Long) -> Unit,
     textColor: Color
@@ -344,6 +346,17 @@ private fun SynchronizedLyricsList(
                         )
                     }
                 }
+            }
+        }
+
+        if (!source.isNullOrBlank()) {
+            item(key = "lyrics_source_footer") {
+                Text(
+                    text = "Source: $source",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(top = 12.dp, start = 4.dp)
+                )
             }
         }
     }

@@ -3,8 +3,9 @@ package com.wally.musesick.ui.components
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,39 +15,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import java.io.File
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +50,6 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.platform.LocalClipboardManager
-import com.wally.musesick.model.YouTubePlaylistData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,13 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.wally.musesick.model.Playlist
 import com.wally.musesick.model.Track
+import com.wally.musesick.model.YouTubePlaylistData
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,20 +95,23 @@ fun NewPlaylistSheet(
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var showYtImportDialog by remember { mutableStateOf(false) }
 
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         selectedImageUri = uri
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     val jsonImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: return@rememberLauncherForActivityResult
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    ?: return@rememberLauncherForActivityResult
                 onImportJson(json)
                 onDismiss()
             } catch (e: Exception) {
@@ -130,11 +130,14 @@ fun NewPlaylistSheet(
                 showYtImportDialog = false
                 onClearYtPreview()
             },
+            containerColor = AppleMenuBg,
+            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Import YouTube Playlist",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
             },
             text = {
@@ -144,17 +147,18 @@ fun NewPlaylistSheet(
                 ) {
                     Text(
                         text = "Paste a YouTube Music or YouTube playlist link to import its tracks into a new playlist.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 13.5.sp,
+                        color = AppleMenuMutedText
                     )
 
                     OutlinedTextField(
                         value = ytUrl,
                         onValueChange = { ytUrl = it },
-                        placeholder = { Text("Paste playlist link or ID...") },
+                        placeholder = { Text("Paste playlist link or ID...", color = AppleMenuMutedText) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
+                        colors = appleMenuTextFieldColors(),
                         trailingIcon = {
                             IconButton(onClick = {
                                 val clip = clipboardManager.getText()?.text
@@ -165,7 +169,7 @@ fun NewPlaylistSheet(
                                 Icon(
                                     imageVector = Icons.Default.ContentPaste,
                                     contentDescription = "Paste",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = dynamicAccent
                                 )
                             }
                         }
@@ -175,21 +179,25 @@ fun NewPlaylistSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        FilledTonalButton(
+                        Button(
                             onClick = { onFetchYtPlaylist(ytUrl) },
                             enabled = ytUrl.isNotBlank() && !isImportingYtPlaylist,
-                            shape = RoundedCornerShape(16.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = dynamicAccent,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
                         ) {
                             if (isImportingYtPlaylist) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Fetching...")
                             } else {
-                                Text("Fetch Playlist")
+                                Text("Fetch Playlist", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -197,16 +205,13 @@ fun NewPlaylistSheet(
                     if (!ytPlaylistImportError.isNullOrBlank()) {
                         Text(
                             text = ytPlaylistImportError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            fontSize = 12.5.sp,
+                            color = AppleMenuDestructiveRed
                         )
                     }
 
                     if (ytPlaylistPreview != null) {
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
+                        AppleMenuGroup {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -215,9 +220,10 @@ fun NewPlaylistSheet(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AppleMenuCardBg)
+                                        .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(10.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (!ytPlaylistPreview.thumbnailUrl.isNullOrEmpty()) {
@@ -231,7 +237,7 @@ fun NewPlaylistSheet(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = dynamicAccent
                                         )
                                     }
                                 }
@@ -241,15 +247,16 @@ fun NewPlaylistSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ytPlaylistPreview.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${ytPlaylistPreview.tracks.size} songs • ${ytPlaylistPreview.author ?: "YouTube"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = "${ytPlaylistPreview.tracks.size} songs · ${ytPlaylistPreview.author ?: "YouTube"}",
+                                        fontSize = 12.5.sp,
+                                        color = AppleMenuMutedText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -262,8 +269,9 @@ fun NewPlaylistSheet(
                             onValueChange = { customTitle = it },
                             label = { Text("Playlist Title (optional)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = appleMenuTextFieldColors()
                         )
                     }
                 }
@@ -276,9 +284,13 @@ fun NewPlaylistSheet(
                             showYtImportDialog = false
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = dynamicAccent,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
-                        Text("Import (${ytPlaylistPreview.tracks.size} songs)")
+                        Text("Import (${ytPlaylistPreview.tracks.size} songs)", fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -289,7 +301,7 @@ fun NewPlaylistSheet(
                         onClearYtPreview()
                     }
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = AppleMenuMutedText)
                 }
             }
         )
@@ -298,51 +310,37 @@ fun NewPlaylistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isCustomImageTheme || ambientBrush != null) Color.Black.copy(alpha = 0.98f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp
+        containerColor = AppleMenuBg,
+        contentColor = Color.White,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = { AppleMenuDragHandle() }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(AppleMenuBg)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color(0xF8141414))
+            AppleMenuHeader(
+                title = "New Playlist",
+                subtitle = "Create a playlist or import songs",
+                onClose = onDismiss
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "New Playlist",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                }
-            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Cover Image Picker
             Box(
                 modifier = Modifier
-                    .size(130.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .size(124.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AppleMenuCardBg)
+                    .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(16.dp))
                     .clickable { photoPickerLauncher.launch("image/*") },
                 contentAlignment = Alignment.Center
             ) {
@@ -358,96 +356,100 @@ fun NewPlaylistSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AddPhotoAlternate,
-                            contentDescription = "Add Photo",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(dynamicAccent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddPhotoAlternate,
+                                contentDescription = "Add Photo",
+                                tint = dynamicAccent,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Add Photo",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = dynamicAccent
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Playlist Name Input
+            // Details Section
+            AppleMenuSectionHeader(
+                title = "DETAILS",
+                modifier = Modifier.align(Alignment.Start)
+            )
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Playlist Name") },
-                placeholder = { Text("e.g. Heavy Prog, Late Night Chill") },
+                placeholder = { Text("e.g. Heavy Prog, Late Night Chill", color = AppleMenuMutedText) },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = appleMenuTextFieldColors()
             )
 
             if (initialTrack != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Adding: ${initialTrack.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                AppleMenuGroup {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppleMenuIconBadge(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            iconTint = dynamicAccent
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Adding: ${initialTrack.title}",
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Import from JSON
-            OutlinedButton(
-                onClick = { jsonImportLauncher.launch("application/json") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FileUpload,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+            // Import Options Section (grouped Apple Settings style)
+            AppleMenuSectionHeader(
+                title = "IMPORT",
+                modifier = Modifier.align(Alignment.Start)
+            )
+            AppleMenuGroup {
+                AppleMenuRow(
+                    icon = Icons.Default.FileUpload,
+                    iconTint = dynamicAccent,
+                    title = "Import from JSON File",
+                    showChevron = true,
+                    onClick = { jsonImportLauncher.launch("application/json") }
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Import from JSON File")
+                AppleMenuInsetDivider()
+                AppleMenuRow(
+                    icon = Icons.Default.Link,
+                    iconTint = dynamicAccent,
+                    title = "Import from YouTube Music URL",
+                    showChevron = true,
+                    onClick = { showYtImportDialog = true }
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Import from YouTube Music URL
-            OutlinedButton(
-                onClick = { showYtImportDialog = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Link,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Import from YouTube Music URL")
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Actions
             Row(
@@ -456,10 +458,17 @@ fun NewPlaylistSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.5.dp, AppleMenuHairline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = AppleMenuCardBg,
+                        contentColor = Color.White
+                    )
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", fontWeight = FontWeight.Medium)
                 }
 
                 Button(
@@ -470,14 +479,19 @@ fun NewPlaylistSheet(
                         }
                     },
                     enabled = title.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = dynamicAccent,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
-                    Text("Create")
+                    Text("Create", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        } // end Box
     }
 }
 
@@ -495,182 +509,141 @@ fun ExistingPlaylistSheet(
     ambientBrush: Brush? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isCustomImageTheme || ambientBrush != null) Color.Black.copy(alpha = 0.98f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp
+        containerColor = AppleMenuBg,
+        contentColor = Color.White,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = { AppleMenuDragHandle() }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(AppleMenuBg)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 24.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color(0xF8141414))
+            AppleMenuHeader(
+                title = "Add to Playlist",
+                subtitle = track.title,
+                onClose = onDismiss
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
-            ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Add to Playlist",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            AppleMenuGroup {
+                AppleMenuRow(
+                    icon = Icons.Default.Add,
+                    iconTint = dynamicAccent,
+                    title = "New Playlist",
+                    subtitle = "Create with custom photo",
+                    showChevron = true,
+                    onClick = onCreateNewClick
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                }
             }
 
-            // Create New Option
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onCreateNewClick()
-                    }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "New",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column {
-                    Text(
-                        text = "New Playlist",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Create with custom photo",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-            )
+            Spacer(modifier = Modifier.height(16.dp))
+            AppleMenuSectionHeader("YOUR PLAYLISTS")
 
             if (playlists.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No existing playlists yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                AppleMenuGroup {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No existing playlists yet.",
+                            fontSize = 14.sp,
+                            color = AppleMenuMutedText
+                        )
+                    }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(300.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(playlists, key = { it.id }) { playlist ->
-                        val alreadyInPlaylist = playlist.tracks.any { it.id == track.id }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectPlaylist(playlist)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
+                AppleMenuGroup {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                    ) {
+                        itemsIndexed(playlists, key = { _, it -> it.id }) { index, playlist ->
+                            val alreadyInPlaylist = playlist.tracks.any { it.id == track.id }
+                            Row(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onSelectPlaylist(playlist)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (!playlist.imageUri.isNullOrEmpty()) {
-                                    AsyncImage(
-                                        model = playlist.imageUri,
-                                        contentDescription = playlist.title,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AppleMenuCardBg)
+                                        .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!playlist.imageUri.isNullOrEmpty()) {
+                                        AsyncImage(
+                                            model = playlist.imageUri,
+                                            contentDescription = playlist.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                            contentDescription = null,
+                                            tint = dynamicAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.title,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                } else {
+                                    Text(
+                                        text = "${playlist.tracks.size} songs",
+                                        fontSize = 12.5.sp,
+                                        color = AppleMenuMutedText
+                                    )
+                                }
+
+                                if (alreadyInPlaylist) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp)
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Added",
+                                        tint = dynamicAccent,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = playlist.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${playlist.tracks.size} songs",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            if (alreadyInPlaylist) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Added",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            if (index < playlists.lastIndex) {
+                                AppleMenuInsetDivider(startPadding = 72.dp)
                             }
                         }
                     }
                 }
             }
         }
-        } // end Box
     }
 }
 
@@ -690,6 +663,8 @@ fun EditPlaylistSheet(
     var selectedImageUri by remember(playlist) { mutableStateOf<Uri?>(null) }
     var removeImage by remember(playlist) { mutableStateOf(false) }
 
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -706,51 +681,37 @@ fun EditPlaylistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isCustomImageTheme || ambientBrush != null) Color.Black.copy(alpha = 0.98f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp
+        containerColor = AppleMenuBg,
+        contentColor = Color.White,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = { AppleMenuDragHandle() }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(AppleMenuBg)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color(0xF8141414))
+            AppleMenuHeader(
+                title = "Edit Playlist",
+                subtitle = "Update cover photo or title",
+                onClose = onDismiss
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Edit Playlist",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                }
-            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Cover Image Picker
             Box(
                 modifier = Modifier
-                    .size(130.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .size(124.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AppleMenuCardBg)
+                    .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(16.dp))
                     .clickable { photoPickerLauncher.launch("image/*") },
                 contentAlignment = Alignment.Center
             ) {
@@ -776,23 +737,31 @@ fun EditPlaylistSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
-                                contentDescription = "Add Photo",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(dynamicAccent.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddPhotoAlternate,
+                                    contentDescription = "Add Photo",
+                                    tint = dynamicAccent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Choose Photo",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = dynamicAccent
                             )
                         }
                     }
                 }
 
-                // Small edit badge at the bottom-right corner if there is an image
                 if (hasCustomImage) {
                     Box(
                         modifier = Modifier
@@ -800,14 +769,15 @@ fun EditPlaylistSheet(
                             .padding(6.dp)
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                            .background(Color.Black.copy(alpha = 0.85f))
+                            .border(0.5.dp, AppleMenuHairline, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Change photo",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp)
+                            tint = dynamicAccent,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -815,7 +785,6 @@ fun EditPlaylistSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Action row to change or remove photo
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -826,10 +795,15 @@ fun EditPlaylistSheet(
                     Icon(
                         imageVector = Icons.Default.AddPhotoAlternate,
                         contentDescription = null,
+                        tint = dynamicAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (hasCustomImage) "Change Photo" else "Add Photo")
+                    Text(
+                        text = if (hasCustomImage) "Change Photo" else "Add Photo",
+                        color = dynamicAccent,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
 
                 if (hasCustomImage) {
@@ -841,38 +815,49 @@ fun EditPlaylistSheet(
                     ) {
                         Text(
                             text = "Remove Photo",
-                            color = MaterialTheme.colorScheme.error
+                            color = AppleMenuDestructiveRed,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Playlist Name Input
+            AppleMenuSectionHeader(
+                title = "PLAYLIST NAME",
+                modifier = Modifier.align(Alignment.Start)
+            )
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Playlist Name") },
-                placeholder = { Text("Enter playlist name") },
+                placeholder = { Text("Enter playlist name", color = AppleMenuMutedText) },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = appleMenuTextFieldColors()
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.5.dp, AppleMenuHairline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = AppleMenuCardBg,
+                        contentColor = Color.White
+                    )
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", fontWeight = FontWeight.Medium)
                 }
 
                 Button(
@@ -883,14 +868,20 @@ fun EditPlaylistSheet(
                         }
                     },
                     enabled = isValid,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = dynamicAccent,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
-                    Text("Save")
+                    Text("Save", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        } // end Box
     }
 }
+
 

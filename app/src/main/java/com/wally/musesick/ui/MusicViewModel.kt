@@ -14,6 +14,7 @@ import com.wally.musesick.model.Artist
 import com.wally.musesick.model.ArtistDetailData
 import com.wally.musesick.model.AudioFormat
 import com.wally.musesick.model.PlaybackState
+import com.wally.musesick.model.PlaybackStatus
 import com.wally.musesick.model.SearchResult
 import com.wally.musesick.model.Track
 import com.wally.musesick.player.PlayerManager
@@ -36,6 +37,7 @@ import com.wally.musesick.model.SpotifyPlaylistData
 import com.wally.musesick.model.UserProfile
 import com.wally.musesick.repository.DownloadRepository
 import com.wally.musesick.repository.DownloadedTrack
+import com.wally.musesick.repository.AnimatedArtworkRepository
 import com.wally.musesick.repository.LyricsRepository
 import com.wally.musesick.repository.LyricsResult
 import com.wally.musesick.repository.SpotifyRepository
@@ -49,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
@@ -58,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class ScreenState {
     HOME,
@@ -91,7 +95,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = SettingsRepository(application)
     private val playCountRepository = PlayCountRepository(application)
     private val suggestedPlaylistsRepository = SuggestedPlaylistsRepository(application, ytRepository, playCountRepository)
-    private val lyricsRepository = LyricsRepository()
+    private val lyricsRepository = LyricsRepository(java.io.File(application.cacheDir, "lyrics_cache"))
+    private val animatedArtworkRepository = AnimatedArtworkRepository(application)
     private val updateManager = UpdateManager()
     val playerManager = PlayerManager.getInstance(application)
     val downloadRepository = DownloadRepository.getInstance(application, ytRepository)
@@ -112,6 +117,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
     private val lyricsCache = mutableMapOf<String, LyricsUiState>()
     private var lastLyricsTrackId: String? = null
+
+    private val _animatedArtworkUrls = MutableStateFlow<Map<String, String>>(emptyMap())
+    val animatedArtworkUrls: StateFlow<Map<String, String>> = _animatedArtworkUrls.asStateFlow()
+    private val resolvedAnimatedArtIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     // Onboarding & Preferences
     private val _hasCompletedArtistOnboarding = MutableStateFlow(settingsRepository.hasCompletedArtistOnboarding())
@@ -142,12 +151,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _customThemeImagePath = MutableStateFlow(settingsRepository.getCustomThemeImagePath())
     val customThemeImagePath: StateFlow<String?> = _customThemeImagePath.asStateFlow()
 
+    private val _animationsEnabled = MutableStateFlow(settingsRepository.isAnimationsEnabled())
+    val animationsEnabled: StateFlow<Boolean> = _animationsEnabled.asStateFlow()
+
+    private val _loadingArtistRadioId = MutableStateFlow<String?>(null)
+    val loadingArtistRadioId: StateFlow<String?> = _loadingArtistRadioId.asStateFlow()
+    private var artistRadioJob: Job? = null
+
     private val _isSettingsDialogOpen = MutableStateFlow(false)
     val isSettingsDialogOpen: StateFlow<Boolean> = _isSettingsDialogOpen.asStateFlow()
 
     // Suggested Playlists State
     private val _suggestedPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
     val suggestedPlaylists: StateFlow<List<Playlist>> = _suggestedPlaylists.asStateFlow()
+
+    private val _exploreGenrePlaylists = MutableStateFlow<List<Playlist>>(emptyList())
+    val exploreGenrePlaylists: StateFlow<List<Playlist>> = _exploreGenrePlaylists.asStateFlow()
+
+    private val _suggestedSongs = MutableStateFlow<List<Track>>(emptyList())
+    val suggestedSongs: StateFlow<List<Track>> = _suggestedSongs.asStateFlow()
+
+    private val _isLoadingMoreSuggestedSongs = MutableStateFlow(false)
+    val isLoadingMoreSuggestedSongs: StateFlow<Boolean> = _isLoadingMoreSuggestedSongs.asStateFlow()
+    private var suggestedSongsPage = 0
 
     private val _isSuggestedPlaylistsLoading = MutableStateFlow(false)
     val isSuggestedPlaylistsLoading: StateFlow<Boolean> = _isSuggestedPlaylistsLoading.asStateFlow()
@@ -416,6 +442,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadRecentSearches()
         observePlaybackForRecentHistory()
         observePlaybackForLyrics()
+        observeRecentlyPlayedForAnimatedArt()
         if (!ytRepository.cookie.isNullOrBlank()) {
             val interval = settingsRepository.getAutoSyncInterval()
             val lastSync = settingsRepository.getLastPlaylistSyncTime()
@@ -435,6 +462,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeRecentlyPlayedForAnimatedArt() {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            _recentlyPlayed.collect { tracks ->
+                tracks.take(5).forEach { track ->
+                    if (resolvedAnimatedArtIds.add(track.id)) {
+                        launch(coroutineExceptionHandler) {
+                            val url = animatedArtworkRepository.getAnimatedArtworkUrl(track)
+                            if (!url.isNullOrBlank()) {
+                                _animatedArtworkUrls.value = _animatedArtworkUrls.value + (track.id to url)
+                            }
+                        }
                     }
                 }
             }
@@ -735,12 +779,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val result = lyricsRepository.fetchLyrics(
                 trackName = track.title,
                 artistName = track.artist,
-                durationSeconds = durationSec
+                durationSeconds = durationSec,
+                forceRefresh = forceRefresh
             )
             val uiState = when (result) {
                 is LyricsResult.Success -> LyricsUiState.Success(
                     lyrics = result.lyrics,
-                    plainLyrics = result.plainLyrics
+                    plainLyrics = result.plainLyrics,
+                    source = result.source
                 )
                 is LyricsResult.Instrumental -> LyricsUiState.Instrumental
                 is LyricsResult.NotFound -> LyricsUiState.Empty(result.reason)
@@ -875,6 +921,58 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _isArtistLoading.value = false
             if (tracks.isNotEmpty()) {
                 if (shuffle) shuffleAll(tracks) else playAll(tracks)
+            }
+        }
+    }
+
+    fun startArtistRadio(artist: Artist) {
+        if (_loadingArtistRadioId.value == artist.id) return
+        artistRadioJob?.cancel()
+        artistRadioJob = viewModelScope.launch {
+            _loadingArtistRadioId.value = artist.id
+            val startMs = System.currentTimeMillis()
+            val tracks = try {
+                ytRepository.fetchArtistRadioMusicOnly(artist)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                emptyList()
+            }
+
+            if (tracks.isEmpty() || _loadingArtistRadioId.value != artist.id) {
+                val remainingMs = 900L - (System.currentTimeMillis() - startMs)
+                if (remainingMs > 0L) delay(remainingMs)
+                if (_loadingArtistRadioId.value == artist.id) {
+                    _loadingArtistRadioId.value = null
+                }
+                return@launch
+            }
+
+            // Start loading and buffering the shuffled track internally right away
+            val shuffled = tracks.shuffled()
+            val leadTrack = shuffled.first()
+            _isQueueReorderable.value = shuffled.size > 1
+            recordTrackPlayed(leadTrack)
+            playerManager.playTrack(leadTrack, shuffled)
+
+            // Wait until the song actually starts playing (or playback errors/times out)
+            val resolvedState = withTimeoutOrNull(15_000L) {
+                playbackState.first { state ->
+                    state.status == PlaybackStatus.PLAYING || state.status == PlaybackStatus.ERROR
+                }
+            }
+
+            // Guarantee the Instagram Stories loading animation runs at least 0.9 seconds
+            val remainingMs = 900L - (System.currentTimeMillis() - startMs)
+            if (remainingMs > 0L) {
+                delay(remainingMs)
+            }
+
+            if (_loadingArtistRadioId.value == artist.id) {
+                _loadingArtistRadioId.value = null
+                val currentStatus = resolvedState?.status ?: playbackState.value.status
+                if (currentStatus == PlaybackStatus.PLAYING || playbackState.value.status == PlaybackStatus.PLAYING) {
+                    openFullPlayer()
+                }
             }
         }
     }
@@ -1058,6 +1156,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAnimationsEnabled(enabled: Boolean) {
+        settingsRepository.setAnimationsEnabled(enabled)
+        _animationsEnabled.value = enabled
+    }
+
     fun refreshSuggestedPlaylists(force: Boolean = false) {
         viewModelScope.launch {
             val favs = _favoriteArtists.value
@@ -1068,17 +1171,129 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (cached.isNotEmpty()) {
                 _suggestedPlaylists.value = cached
             }
+            val cachedExplore = suggestedPlaylistsRepository.getCachedExploreGenrePlaylists()
+            if (cachedExplore.isNotEmpty()) {
+                _exploreGenrePlaylists.value = cachedExplore
+            }
+            if (_suggestedSongs.value.isEmpty() || force) {
+                rebuildInitialSuggestedSongs(forceReset = force)
+            }
 
-            if (force || suggestedPlaylistsRepository.shouldRefresh(favs)) {
+            val needsSuggested = force || suggestedPlaylistsRepository.shouldRefresh(favs)
+            val needsExplore = force || suggestedPlaylistsRepository.shouldRefreshExploreGenres(favs)
+
+            if (needsSuggested || needsExplore) {
                 _isSuggestedPlaylistsLoading.value = true
                 try {
-                    val updated = suggestedPlaylistsRepository.generateOrRefreshPlaylists(favs)
-                    _suggestedPlaylists.value = updated
+                    if (needsSuggested) {
+                        launch(coroutineExceptionHandler) {
+                            val updated = suggestedPlaylistsRepository.generateOrRefreshPlaylists(favs)
+                            _suggestedPlaylists.value = updated
+                            rebuildInitialSuggestedSongs(forceReset = _suggestedSongs.value.isEmpty())
+                        }
+                    }
+                    if (needsExplore) {
+                        val updatedExplore = suggestedPlaylistsRepository.generateOrRefreshExploreGenrePlaylists(favs)
+                        _exploreGenrePlaylists.value = updatedExplore
+                        rebuildInitialSuggestedSongs(forceReset = force || _suggestedSongs.value.isEmpty())
+                    }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 } finally {
                     _isSuggestedPlaylistsLoading.value = false
                 }
+            }
+        }
+    }
+
+    private fun rebuildInitialSuggestedSongs(forceReset: Boolean = false) {
+        val pool = (_exploreGenrePlaylists.value.flatMap { it.tracks } +
+            _suggestedPlaylists.value.flatMap { it.tracks })
+            .filter { !it.isVideo && it.id.isNotBlank() && it.title.isNotBlank() }
+        if (pool.isEmpty()) return
+
+        val current = if (forceReset) emptyList() else _suggestedSongs.value
+        val existingIds = current.map { it.id }.toMutableSet()
+        val existingTitles = current.map { "${it.title.lowercase()}|${it.artist.lowercase()}" }.toMutableSet()
+        val additions = mutableListOf<Track>()
+
+        for (track in pool.shuffled()) {
+            val sig = "${track.title.lowercase()}|${track.artist.lowercase()}"
+            if (track.id !in existingIds && sig !in existingTitles) {
+                existingIds.add(track.id)
+                existingTitles.add(sig)
+                additions.add(track)
+                if (current.size + additions.size >= 30) break
+            }
+        }
+        if (forceReset) {
+            suggestedSongsPage = 0
+            _suggestedSongs.value = additions
+        } else if (additions.isNotEmpty()) {
+            _suggestedSongs.value = current + additions
+        }
+    }
+
+    fun loadMoreSuggestedSongs() {
+        if (_isLoadingMoreSuggestedSongs.value || _isOffline.value) return
+        val favs = _favoriteArtists.value
+        if (favs.isEmpty() && _suggestedSongs.value.isEmpty()) return
+
+        viewModelScope.launch(coroutineExceptionHandler) {
+            _isLoadingMoreSuggestedSongs.value = true
+            val page = suggestedSongsPage++
+            try {
+                val freshBatch = withContext(Dispatchers.IO) {
+                    val fetched = mutableListOf<Track>()
+                    if (favs.isNotEmpty()) {
+                        val artist = favs[page % favs.size]
+                        val round = page / favs.size
+                        val songs = when (round % 3) {
+                            0 -> ytRepository.fetchArtistRadioMusicOnly(artist, maxTracks = 20)
+                            1 -> ytRepository.searchSongsOnly("${artist.name} mix songs")
+                            else -> {
+                                val genreSub = artist.subtitle?.takeIf { it != "Artist" && it.isNotBlank() }
+                                val q = if (genreSub != null) "$genreSub hits" else "${artist.name} radio"
+                                ytRepository.searchSongsOnly(q)
+                            }
+                        }
+                        fetched.addAll(songs)
+                    }
+
+                    // Also try queue expansion from a random existing song if yield is low
+                    if (fetched.size < 10) {
+                        val seed = _suggestedSongs.value.firstOrNull {
+                            !it.id.startsWith("itunes_") && it.id.length == 11
+                        }
+                        if (seed != null) {
+                            fetched.addAll(ytRepository.fetchArtistRadioQueue(seed.id))
+                        }
+                    }
+                    fetched.filter { !it.isVideo && it.id.isNotBlank() }.shuffled()
+                }
+
+                val current = _suggestedSongs.value
+                val existingIds = current.map { it.id }.toMutableSet()
+                val existingTitles = current.map { "${it.title.lowercase()}|${it.artist.lowercase()}" }.toMutableSet()
+                val newUnique = mutableListOf<Track>()
+
+                for (t in freshBatch) {
+                    val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
+                    if (t.id !in existingIds && sig !in existingTitles) {
+                        existingIds.add(t.id)
+                        existingTitles.add(sig)
+                        newUnique.add(t)
+                        if (newUnique.size >= 15) break
+                    }
+                }
+
+                if (newUnique.isNotEmpty()) {
+                    _suggestedSongs.value = current + newUnique
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isLoadingMoreSuggestedSongs.value = false
             }
         }
     }
@@ -1441,6 +1656,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (!ytRepository.cookie.isNullOrBlank()) {
                 pushLocalPlaylistToYouTube(created)
             }
+        }
+    }
+
+    fun toggleLoveTrack(track: Track) {
+        val existing = _playlists.value.find { it.title.equals("Loved Songs", ignoreCase = true) }
+        if (existing == null) {
+            createPlaylist(title = "Loved Songs", imageUri = null, initialTrack = track)
+        } else if (existing.tracks.any { it.id == track.id }) {
+            removeTrackFromPlaylist(existing.id, track.id)
+        } else {
+            addTrackToPlaylist(existing.id, track)
         }
     }
 

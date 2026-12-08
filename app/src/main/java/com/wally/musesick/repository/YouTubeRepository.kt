@@ -340,6 +340,203 @@ class YouTubeRepository {
         result
     }
 
+    private fun isAudioOnlyTitle(title: String): Boolean {
+        val lower = title.lowercase()
+        return !lower.contains("official music video") &&
+            !lower.contains("official video") &&
+            !lower.contains("lyric video") &&
+            !lower.contains("(video)") &&
+            !lower.contains("[video]")
+    }
+
+    suspend fun searchSongsOnly(query: String): List<Track> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("context", createClientContext())
+                put("query", query)
+                put("params", "EgWKAQIIAWoMEAMQBBAJEAoQBRAV")
+            }
+            val responseText = executeInnerTubeRequest("https://music.youtube.com/youtubei/v1/search", payload)
+                ?: return@withContext emptyList()
+            val parsed = parseCategorizedSearch(responseText)
+            parsed.songs.filter { !it.isVideo && isAudioOnlyTitle(it.title) }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    suspend fun fetchArtistRadioQueue(seedVideoId: String): List<Track> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("context", createClientContext())
+                put("videoId", seedVideoId)
+                put("playlistId", "RDAMVM$seedVideoId")
+                put("isAudioOnly", true)
+                put("enablePersistentPlaylistPanel", true)
+            }
+            val responseText = executeInnerTubeRequest("https://music.youtube.com/youtubei/v1/next", payload)
+                ?: return@withContext emptyList()
+            val root = JSONObject(responseText)
+            val tracks = mutableListOf<Track>()
+            val seenIds = mutableSetOf<String>()
+
+            val tabs = root.optJSONObject("contents")
+                ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
+                ?.optJSONObject("tabbedRenderer")
+                ?.optJSONObject("watchNextTabbedResultsRenderer")
+                ?.optJSONArray("tabs")
+                ?: return@withContext emptyList()
+
+            for (t in 0 until tabs.length()) {
+                val panelContents = tabs.optJSONObject(t)
+                    ?.optJSONObject("tabRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("musicQueueRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("playlistPanelRenderer")
+                    ?.optJSONArray("contents")
+                    ?: continue
+
+                for (i in 0 until panelContents.length()) {
+                    val renderer = panelContents.optJSONObject(i)
+                        ?.optJSONObject("playlistPanelVideoRenderer")
+                        ?: continue
+                    val videoId = renderer.optString("videoId", "")
+                    if (videoId.isBlank() || videoId in seenIds) continue
+
+                    val videoType = renderer.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("watchEndpoint")
+                        ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+                        ?.optJSONObject("watchEndpointMusicConfig")
+                        ?.optString("musicVideoType", "")
+                        ?: ""
+                    if (videoType == "MUSIC_VIDEO_TYPE_OMV" || videoType == "MUSIC_VIDEO_TYPE_UGC") {
+                        continue
+                    }
+
+                    val titleRuns = renderer.optJSONObject("title")?.optJSONArray("runs")
+                    val title = buildString {
+                        if (titleRuns != null) {
+                            for (r in 0 until titleRuns.length()) {
+                                append(titleRuns.optJSONObject(r)?.optString("text", "") ?: "")
+                            }
+                        }
+                    }.trim()
+                    if (title.isBlank() || !isAudioOnlyTitle(title)) continue
+
+                    val bylineRuns = renderer.optJSONObject("longBylineText")?.optJSONArray("runs")
+                        ?: renderer.optJSONObject("shortBylineText")?.optJSONArray("runs")
+                    val artistNames = mutableListOf<String>()
+                    if (bylineRuns != null) {
+                        for (r in 0 until bylineRuns.length()) {
+                            val runObj = bylineRuns.optJSONObject(r) ?: continue
+                            val text = runObj.optString("text", "")
+                            val browseId = runObj.optJSONObject("navigationEndpoint")
+                                ?.optJSONObject("browseEndpoint")
+                                ?.optString("browseId", "")
+                                ?: ""
+                            if (browseId.startsWith("UC") && text.isNotBlank()) {
+                                artistNames.add(text)
+                            }
+                        }
+                        if (artistNames.isEmpty() && bylineRuns.length() > 0) {
+                            val firstText = bylineRuns.optJSONObject(0)?.optString("text", "") ?: ""
+                            if (firstText.isNotBlank()) artistNames.add(firstText)
+                        }
+                    }
+                    val artistName = artistNames.joinToString(", ").ifBlank { "Unknown Artist" }
+
+                    val lengthText = renderer.optJSONObject("lengthText")
+                        ?.optJSONArray("runs")
+                        ?.optJSONObject(0)
+                        ?.optString("text", "")
+                        ?: ""
+                    val durationMs = parseDurationTextToMs(lengthText)
+
+                    val thumbs = renderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                    val rawThumb = if (thumbs != null && thumbs.length() > 0) {
+                        thumbs.optJSONObject(thumbs.length() - 1)?.optString("url")
+                    } else null
+
+                    seenIds.add(videoId)
+                    tracks.add(
+                        Track(
+                            id = videoId,
+                            title = title,
+                            artist = artistName,
+                            thumbnailUrl = toLowResThumbnailUrl(rawThumb),
+                            durationMs = durationMs,
+                            isVideo = false
+                        )
+                    )
+                }
+            }
+            tracks
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    private fun parseDurationTextToMs(text: String): Long {
+        if (text.isBlank()) return 0L
+        val parts = text.split(":").mapNotNull { it.trim().toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            else -> 0L
+        }
+    }
+
+    suspend fun fetchArtistRadioMusicOnly(artist: Artist, maxTracks: Int = 35): List<Track> = withContext(Dispatchers.IO) {
+        val collected = mutableListOf<Track>()
+        val seenIds = mutableSetOf<String>()
+
+        fun addAudioTracks(items: List<Track>) {
+            for (t in items) {
+                if (!t.isVideo && t.id.isNotBlank() && t.id !in seenIds && isAudioOnlyTitle(t.title)) {
+                    seenIds.add(t.id)
+                    collected.add(t)
+                }
+            }
+        }
+
+        try {
+            val details = getArtistDetails(artist)
+            addAudioTracks(details.songs)
+
+            if (details.allSongsBrowseId != null && collected.size < maxTracks) {
+                val allTracks = fetchArtistAllTracks(
+                    browseId = details.allSongsBrowseId,
+                    params = details.allSongsParams,
+                    fallbackQuery = artist.name,
+                    artistName = artist.name,
+                    isVideo = false
+                )
+                addAudioTracks(allTracks)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        if (collected.size < 10) {
+            addAudioTracks(searchSongsOnly("${artist.name} songs"))
+        }
+
+        val seedId = collected.randomOrNull()?.id
+        if (seedId != null) {
+            val radioTracks = fetchArtistRadioQueue(seedId)
+            addAudioTracks(radioTracks)
+        }
+
+        if (collected.size < 10) {
+            addAudioTracks(searchSongsOnly("${artist.name} radio"))
+        }
+
+        collected.take(maxTracks).shuffled()
+    }
+
     suspend fun getAlbumTracks(album: Album): List<Track> = withContext(Dispatchers.IO) {
         val tracks = mutableListOf<Track>()
 
@@ -366,6 +563,91 @@ class YouTubeRepository {
         }
 
         tracks
+    }
+
+    data class DiscoveredYtPlaylist(
+        val browseId: String,
+        val title: String,
+        val thumbnailUrl: String?
+    )
+
+    suspend fun searchGenrePlaylists(query: String, maxResults: Int = 5): List<DiscoveredYtPlaylist> = withContext(Dispatchers.IO) {
+        val found = mutableListOf<DiscoveredYtPlaylist>()
+        val seenIds = mutableSetOf<String>()
+        try {
+            val payload = JSONObject().apply {
+                put("context", createClientContext())
+                put("query", query)
+                put("params", "EgWKAQIoAWoMEAMQBBAJEAoQBRAV")
+            }
+            val responseText = executeInnerTubeRequest("https://music.youtube.com/youtubei/v1/search", payload)
+                ?: return@withContext emptyList()
+            val root = JSONObject(responseText)
+            val tabs = root.optJSONObject("contents")
+                ?.optJSONObject("tabbedSearchResultsRenderer")
+                ?.optJSONArray("tabs")
+                ?: return@withContext emptyList()
+
+            for (t in 0 until tabs.length()) {
+                val sections = tabs.optJSONObject(t)
+                    ?.optJSONObject("tabRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("sectionListRenderer")
+                    ?.optJSONArray("contents")
+                    ?: continue
+
+                for (s in 0 until sections.length()) {
+                    val items = sections.optJSONObject(s)
+                        ?.optJSONObject("musicShelfRenderer")
+                        ?.optJSONArray("contents")
+                        ?: continue
+
+                    for (i in 0 until items.length()) {
+                        if (found.size >= maxResults) break
+                        val item = items.optJSONObject(i)
+                            ?.optJSONObject("musicResponsiveListItemRenderer")
+                            ?: continue
+
+                        val browseId = item.optJSONObject("navigationEndpoint")
+                            ?.optJSONObject("browseEndpoint")
+                            ?.optString("browseId", "")
+                            ?: ""
+                        if (!browseId.startsWith("VL") || browseId in seenIds) continue
+
+                        val title = item.optJSONArray("flexColumns")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                            ?.optJSONObject("text")
+                            ?.optJSONArray("runs")
+                            ?.optJSONObject(0)
+                            ?.optString("text", "")
+                            ?.trim()
+                            ?: ""
+                        if (title.isBlank()) continue
+
+                        val thumbs = item.optJSONObject("thumbnail")
+                            ?.optJSONObject("musicThumbnailRenderer")
+                            ?.optJSONObject("thumbnail")
+                            ?.optJSONArray("thumbnails")
+                        val rawThumb = if (thumbs != null && thumbs.length() > 0) {
+                            thumbs.optJSONObject(thumbs.length() - 1)?.optString("url")
+                        } else null
+
+                        seenIds.add(browseId)
+                        found.add(
+                            DiscoveredYtPlaylist(
+                                browseId = browseId,
+                                title = title,
+                                thumbnailUrl = toHighResThumbnailUrl(rawThumb)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        found
     }
 
     suspend fun fetchPlaylistFromYouTube(playlistInput: String): YouTubePlaylistData? = withContext(Dispatchers.IO) {
@@ -2427,8 +2709,10 @@ class YouTubeRepository {
                     result = "$result=w800-h800-p-l90-rj"
                 }
             } else if (result.contains("i.ytimg.com") || result.contains("img.youtube.com")) {
-                if (result.contains("default.jpg") && !result.contains("maxresdefault.jpg") && !result.contains("hq720.jpg")) {
-                    result = result.replace("default.jpg", "hqdefault.jpg")
+                if (result.contains("/default.jpg")) {
+                    result = result.replace("/default.jpg", "/hqdefault.jpg")
+                } else if (result.contains("/mqdefault.jpg")) {
+                    result = result.replace("/mqdefault.jpg", "/hqdefault.jpg")
                 }
             }
             return result

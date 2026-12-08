@@ -26,6 +26,7 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_PLAYER_THEME_VARIANT = "player_theme_variant"
         private const val KEY_CUSTOM_ACCENT_COLOR = "custom_accent_color"
         private const val KEY_CUSTOM_THEME_IMAGE_PATH = "custom_theme_image_path"
+        private const val KEY_ANIMATIONS_ENABLED = "animations_enabled"
         private const val KEY_YT_MUSIC_COOKIE = "yt_music_cookie"
         private const val KEY_YT_USER_NAME = "yt_user_name"
         private const val KEY_YT_USER_HANDLE = "yt_user_handle"
@@ -293,6 +294,14 @@ class SettingsRepository(private val context: Context) {
 
     fun setCustomThemeImagePath(path: String?) {
         prefs.edit().putString(KEY_CUSTOM_THEME_IMAGE_PATH, path).apply()
+    }
+
+    fun isAnimationsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_ANIMATIONS_ENABLED, true)
+    }
+
+    fun setAnimationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ANIMATIONS_ENABLED, enabled).apply()
     }
 
     suspend fun saveCustomThemeImage(sourceUri: Uri): String? = withContext(Dispatchers.IO) {

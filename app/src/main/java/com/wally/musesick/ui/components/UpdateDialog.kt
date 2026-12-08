@@ -1,6 +1,8 @@
 package com.wally.musesick.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,6 @@ import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,40 +48,44 @@ fun UpdateDialog(
     onUpdateClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+
     AlertDialog(
         onDismissRequest = {
             if (!isDownloading) onDismiss()
         },
-        shape = RoundedCornerShape(24.dp),
+        containerColor = AppleMenuBg,
+        shape = RoundedCornerShape(18.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(dynamicAccent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.NewReleases,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = dynamicAccent,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Column {
                     Text(
                         text = "Update Available",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                     Text(
                         text = "v${updateInfo.latestVersion} (installed: v$currentVersion)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.5.sp,
+                        color = AppleMenuMutedText
                     )
                 }
             }
@@ -89,24 +94,26 @@ fun UpdateDialog(
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (updateInfo.formattedSize.isNotEmpty()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        color = AppleMenuCardBg,
                         shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.5.dp, AppleMenuHairline),
                         modifier = Modifier.padding(bottom = 12.dp)
                     ) {
                         Text(
                             text = "Download size: ${updateInfo.formattedSize}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            color = AppleMenuMutedText,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
 
                 Text(
-                    text = "What's New",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "WHAT'S NEW",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.5.sp,
+                    color = AppleMenuMutedText
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -116,14 +123,15 @@ fun UpdateDialog(
                         .fillMaxWidth()
                         .heightIn(max = 180.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                        .background(AppleMenuCardBg)
+                        .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(12.dp))
                         .padding(12.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
                         text = updateInfo.releaseNotes.ifEmpty { "Performance improvements and bug fixes." },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        color = AppleMenuMutedText,
                         lineHeight = 18.sp
                     )
                 }
@@ -138,7 +146,8 @@ fun UpdateDialog(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = dynamicAccent,
+                            trackColor = AppleMenuHairline
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
@@ -147,14 +156,14 @@ fun UpdateDialog(
                         ) {
                             Text(
                                 text = if (progress >= 1f) "Starting installer..." else "Downloading...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontSize = 12.sp,
+                                color = AppleMenuMutedText
                             )
                             Text(
                                 text = "${(progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = dynamicAccent
                             )
                         }
                     }
@@ -165,7 +174,11 @@ fun UpdateDialog(
             if (!isDownloading) {
                 Button(
                     onClick = onUpdateClick,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = dynamicAccent,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.CloudDownload,
@@ -173,7 +186,7 @@ fun UpdateDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Update Now")
+                    Text("Update Now", fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -181,11 +194,17 @@ fun UpdateDialog(
             if (!isDownloading) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.5.dp, AppleMenuHairline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = AppleMenuCardBg,
+                        contentColor = Color.White
+                    )
                 ) {
-                    Text("Later")
+                    Text("Later", fontWeight = FontWeight.Medium)
                 }
             }
         }
     )
 }
+

@@ -27,15 +27,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.wally.musesick.ui.components.AppleDropdownMenu
+import com.wally.musesick.ui.components.AppleDropdownMenuItem
+import com.wally.musesick.ui.components.AppleMenuDestructiveRed
+import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -208,35 +209,25 @@ private fun PlaylistItemCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        DropdownMenu(
+                        AppleDropdownMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Playlist") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
+                            AppleDropdownMenuItem(
+                                text = "Edit Playlist",
+                                icon = Icons.Default.Edit,
                                 onClick = {
                                     showMenu = false
                                     onEditClick()
                                 }
                             )
                             if (onDeleteClick != null) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Delete Playlist", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    },
+                                AppleMenuInsetDivider(startPadding = 54.dp)
+                                AppleDropdownMenuItem(
+                                    text = "Delete Playlist",
+                                    icon = Icons.Default.Delete,
+                                    iconTint = AppleMenuDestructiveRed,
+                                    textColor = AppleMenuDestructiveRed,
                                     onClick = {
                                         showMenu = false
                                         onDeleteClick()

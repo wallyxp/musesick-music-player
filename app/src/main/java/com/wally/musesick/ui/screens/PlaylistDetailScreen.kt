@@ -47,14 +47,15 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.wally.musesick.ui.components.AppleDropdownMenu
+import com.wally.musesick.ui.components.AppleDropdownMenuItem
+import com.wally.musesick.ui.components.AppleMenuDestructiveRed
+import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -545,35 +546,34 @@ fun PlaylistDetailScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                DropdownMenu(
+                                AppleDropdownMenu(
                                     expanded = showTrackMenu,
                                     onDismissRequest = { showTrackMenu = false }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Play Now") },
+                                    AppleDropdownMenuItem(
+                                        text = "Play Now",
+                                        icon = Icons.Default.PlayArrow,
                                         onClick = {
                                             showTrackMenu = false
                                             onTrackClick(track, localTracks.map { it.track })
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("More Options") },
+                                    AppleMenuInsetDivider(startPadding = 54.dp)
+                                    AppleDropdownMenuItem(
+                                        text = "More Options",
+                                        icon = Icons.AutoMirrored.Filled.QueueMusic,
                                         onClick = {
                                             showTrackMenu = false
                                             onTrackLongClick(track)
                                         }
                                     )
                                     if (isUserCreated) {
-                                        HorizontalDivider()
-                                        DropdownMenuItem(
-                                            text = { Text("Remove from Playlist", color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.error
-                                                )
-                                            },
+                                        AppleMenuInsetDivider(startPadding = 54.dp)
+                                        AppleDropdownMenuItem(
+                                            text = "Remove from Playlist",
+                                            icon = Icons.Default.Delete,
+                                            iconTint = AppleMenuDestructiveRed,
+                                            textColor = AppleMenuDestructiveRed,
                                             onClick = {
                                                 showTrackMenu = false
                                                 onRemoveTrack(track)
@@ -660,66 +660,45 @@ fun PlaylistDetailScreen(
                 }
             }
 
-            DropdownMenu(
+            AppleDropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false }
             ) {
                 if (isUserCreated) {
-                    DropdownMenuItem(
-                        text = { Text("Edit Playlist") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
+                    AppleDropdownMenuItem(
+                        text = "Edit Playlist",
+                        icon = Icons.Default.Edit,
                         onClick = {
                             showMenu = false
                             onEditPlaylist()
                         }
                     )
-                    HorizontalDivider()
+                    AppleMenuInsetDivider(startPadding = 54.dp)
                 }
-                DropdownMenuItem(
-                    text = { Text("Export Playlist Locally") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.SaveAlt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
+                AppleDropdownMenuItem(
+                    text = "Export Playlist Locally",
+                    icon = Icons.Default.SaveAlt,
                     onClick = {
                         showMenu = false
                         onExportLocally()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text("Share / Export to Cloud") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
+                AppleMenuInsetDivider(startPadding = 54.dp)
+                AppleDropdownMenuItem(
+                    text = "Share / Export to Cloud",
+                    icon = Icons.Default.Share,
                     onClick = {
                         showMenu = false
                         onExportShare()
                     }
                 )
                 if (isUserCreated) {
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Delete Playlist", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
+                    AppleMenuInsetDivider(startPadding = 54.dp)
+                    AppleDropdownMenuItem(
+                        text = "Delete Playlist",
+                        icon = Icons.Default.Delete,
+                        iconTint = AppleMenuDestructiveRed,
+                        textColor = AppleMenuDestructiveRed,
                         onClick = {
                             showMenu = false
                             onDeletePlaylist()

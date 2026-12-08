@@ -6,8 +6,13 @@ import com.wally.musesick.model.AudioFormat
 import com.wally.musesick.model.Playlist
 import com.wally.musesick.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,10 +24,16 @@ class SuggestedPlaylistsRepository(
     private val playCountRepository: PlayCountRepository
 ) {
 
+    private val iTunesGenreRepository = ITunesGenreRepository()
+
     private val playlistsFile: File
         get() = File(context.filesDir, "suggested_playlists.json")
 
+    private val exploreFile: File
+        get() = File(context.filesDir, "explore_genre_playlists.json")
+
     private val mutex = Mutex()
+    private val exploreMutex = Mutex()
 
     companion object {
         const val PLAYLIST_TOP_SONGS = "suggested_top_songs"
@@ -40,20 +51,54 @@ class SuggestedPlaylistsRepository(
 
     suspend fun getCachedPlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            loadPlaylistsInternal().first
+            loadPlaylistsFromFile(playlistsFile).first
         }
     }
 
     suspend fun shouldRefresh(favoriteArtists: List<Artist>): Boolean = withContext(Dispatchers.IO) {
         if (favoriteArtists.isEmpty()) return@withContext false
         mutex.withLock {
-            val (cached, lastRefresh, fingerprint) = loadPlaylistsInternal()
+            val (cached, lastRefresh, fingerprint) = loadPlaylistsFromFile(playlistsFile)
             if (cached.isEmpty() || cached.size < 5) return@withLock true
             val now = System.currentTimeMillis()
             if (now - lastRefresh > REFRESH_INTERVAL_MS) return@withLock true
             if (fingerprint != computeFingerprint(favoriteArtists)) return@withLock true
             false
         }
+    }
+
+    suspend fun getCachedExploreGenrePlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
+        exploreMutex.withLock {
+            loadPlaylistsFromFile(exploreFile).first
+        }
+    }
+
+    suspend fun shouldRefreshExploreGenres(favoriteArtists: List<Artist>): Boolean = withContext(Dispatchers.IO) {
+        if (favoriteArtists.isEmpty()) return@withContext false
+        exploreMutex.withLock {
+            val (cached, lastRefresh, fingerprint) = loadPlaylistsFromFile(exploreFile)
+            if (cached.isEmpty()) return@withLock true
+            val now = System.currentTimeMillis()
+            if (now - lastRefresh > REFRESH_INTERVAL_MS) return@withLock true
+            if (fingerprint != computeFingerprint(favoriteArtists)) return@withLock true
+            false
+        }
+    }
+
+    private fun pickHighResCover(
+        tracks: List<Track>,
+        fallbackArtistUrl: String?,
+        extraFallback: String? = null
+    ): String? {
+        val squareTrackThumb = tracks.firstOrNull {
+            val u = it.thumbnailUrl
+            !u.isNullOrBlank() && (u.contains("googleusercontent.com") || u.contains("ggpht.com"))
+        }?.thumbnailUrl
+        val chosen = squareTrackThumb
+            ?: fallbackArtistUrl
+            ?: tracks.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+            ?: extraFallback
+        return YouTubeRepository.toHighResThumbnailUrl(chosen) ?: chosen
     }
 
     suspend fun generateOrRefreshPlaylists(favoriteArtists: List<Artist>): List<Playlist> = withContext(Dispatchers.IO) {
@@ -64,7 +109,7 @@ class SuggestedPlaylistsRepository(
 
         // 1. Top Songs Mix (interleaved top songs of favorite artists)
         val topSongs = youtubeRepository.fetchTopSongsForArtists(favoriteArtists, maxPerArtist = 5)
-        val topSongsCover = topSongs.firstOrNull()?.thumbnailUrl ?: favoriteArtists.firstOrNull()?.thumbnailUrl
+        val topSongsCover = pickHighResCover(topSongs, favoriteArtists.firstOrNull()?.thumbnailUrl)
         val playlistTopSongs = Playlist(
             id = PLAYLIST_TOP_SONGS,
             title = "Top Songs Mix",
@@ -75,7 +120,7 @@ class SuggestedPlaylistsRepository(
 
         // 2. Recent Releases
         val recentTracks = youtubeRepository.fetchRecentReleasesForArtists(favoriteArtists, maxTracks = 25)
-        val recentCover = recentTracks.firstOrNull()?.thumbnailUrl ?: favoriteArtists.getOrNull(1)?.thumbnailUrl ?: topSongsCover
+        val recentCover = pickHighResCover(recentTracks, favoriteArtists.getOrNull(1)?.thumbnailUrl, topSongsCover)
         val playlistNewReleases = Playlist(
             id = PLAYLIST_NEW_RELEASES,
             title = "Recent Releases",
@@ -86,7 +131,7 @@ class SuggestedPlaylistsRepository(
 
         // 3. Genre Discoveries
         val genreTracks = youtubeRepository.fetchGenrePopularSongs(favoriteArtists, maxTracks = 25)
-        val genreCover = genreTracks.firstOrNull()?.thumbnailUrl ?: favoriteArtists.getOrNull(2)?.thumbnailUrl ?: topSongsCover
+        val genreCover = pickHighResCover(genreTracks, favoriteArtists.getOrNull(2)?.thumbnailUrl, topSongsCover)
         val playlistGenreDiscoveries = Playlist(
             id = PLAYLIST_GENRE_DISCOVERIES,
             title = "Genre Discoveries",
@@ -103,7 +148,7 @@ class SuggestedPlaylistsRepository(
             // Fallback for new installs: top favorite songs so playlist is not empty
             topSongs.take(15)
         }
-        val mostPlayedCover = mostPlayedList.firstOrNull()?.thumbnailUrl ?: topSongsCover
+        val mostPlayedCover = pickHighResCover(mostPlayedList, favoriteArtists.firstOrNull()?.thumbnailUrl, topSongsCover)
         val playlistMostPlayed = Playlist(
             id = PLAYLIST_MOST_PLAYED,
             title = "Most Played",
@@ -114,7 +159,7 @@ class SuggestedPlaylistsRepository(
 
         // 5. Related Artists Mix
         val relatedTracks = youtubeRepository.fetchRelatedArtistsSongs(favoriteArtists, maxTracks = 25)
-        val relatedCover = relatedTracks.firstOrNull()?.thumbnailUrl ?: favoriteArtists.lastOrNull()?.thumbnailUrl ?: topSongsCover
+        val relatedCover = pickHighResCover(relatedTracks, favoriteArtists.lastOrNull()?.thumbnailUrl, topSongsCover)
         val playlistRelatedArtists = Playlist(
             id = PLAYLIST_RELATED_ARTISTS,
             title = "Related Artists Mix",
@@ -132,16 +177,148 @@ class SuggestedPlaylistsRepository(
         )
 
         mutex.withLock {
-            savePlaylistsInternal(result, now, fingerprint)
+            savePlaylistsToFile(playlistsFile, result, now, fingerprint)
         }
 
         result
     }
 
-    private fun loadPlaylistsInternal(): Triple<List<Playlist>, Long, String> {
-        if (!playlistsFile.exists()) return Triple(emptyList(), 0L, "")
+    /**
+     * Resolves real genres from favourite artists via iTunes Search API, fetches live iTunes Top Songs
+     * per genre plus parallel YouTube Music genre playlists, and builds as many unique discovery
+     * playlists as possible. Cached daily (24h) or until favourite artists change.
+     */
+    suspend fun generateOrRefreshExploreGenrePlaylists(favoriteArtists: List<Artist>): List<Playlist> = withContext(Dispatchers.IO) {
+        if (favoriteArtists.isEmpty()) return@withContext emptyList()
+
+        val fingerprint = computeFingerprint(favoriteArtists)
+        val now = System.currentTimeMillis()
+        val semaphore = Semaphore(4)
+
+        val resolvedGenres = iTunesGenreRepository.resolveGenresForArtists(favoriteArtists)
+        val genreQueries = resolvedGenres
+            .map { it.genreName }
+            .ifEmpty {
+                favoriteArtists.mapNotNull { it.subtitle?.takeIf { s -> s != "Artist" && s.isNotBlank() } }
+            }
+            .distinctBy { it.lowercase() }
+            .take(6)
+
+        val genreIdsToFetch = resolvedGenres
+            .filter { it.genreId.isNotBlank() }
+            .distinctBy { it.genreId }
+            .take(6)
+
+        // 1. Fetch iTunes Top Songs RSS mixes AND YouTube Music genre playlist search results in parallel
+        val (itunesMixes, ytDiscovered) = coroutineScope {
+            val itunesDeferred = genreIdsToFetch.map { info ->
+                async {
+                    semaphore.withPermit {
+                        iTunesGenreRepository.fetchTopSongsPlaylistForGenre(
+                            genreId = info.genreId,
+                            genreName = info.genreName,
+                            now = now
+                        )
+                    }
+                }
+            }
+
+            val ytSearchQueries = buildList {
+                genreQueries.forEach { g ->
+                    add("$g essentials mix")
+                    add("best $g playlist")
+                }
+                favoriteArtists.take(3).forEach { a ->
+                    add("${a.name} radio mix")
+                }
+            }.distinct()
+
+            val ytSearchDeferred = ytSearchQueries.map { q ->
+                async {
+                    semaphore.withPermit {
+                        youtubeRepository.searchGenrePlaylists(q, maxResults = 3)
+                    }
+                }
+            }
+
+            val itunesList = itunesDeferred.awaitAll().filterNotNull()
+            val discoveredList = ytSearchDeferred.awaitAll().flatten()
+            itunesList to discoveredList
+        }
+
+        // 2. Fetch full tracks for discovered unique YouTube playlists in parallel (up to 14 unique ones)
+        val excludedTitles = setOf(
+            "top songs mix",
+            "recent releases",
+            "genre discoveries",
+            "most played",
+            "related artists mix"
+        )
+        val uniqueCandidates = mutableListOf<YouTubeRepository.DiscoveredYtPlaylist>()
+        val seenIds = mutableSetOf<String>()
+        val seenTitles = mutableSetOf<String>()
+        seenTitles.addAll(excludedTitles)
+        itunesMixes.forEach { seenTitles.add(it.title.trim().lowercase()) }
+
+        for (item in ytDiscovered) {
+            val normTitle = item.title.trim().lowercase()
+            if (item.browseId !in seenIds && normTitle !in seenTitles && uniqueCandidates.size < 14) {
+                seenIds.add(item.browseId)
+                seenTitles.add(normTitle)
+                uniqueCandidates.add(item)
+            }
+        }
+
+        val ytMixes = coroutineScope {
+            uniqueCandidates.map { candidate ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            val data = youtubeRepository.fetchPlaylistFromYouTube(candidate.browseId)
+                            val tracks = data?.tracks?.filter { !it.isVideo }.orEmpty()
+                            if (tracks.size >= 4) {
+                                val hdCover = pickHighResCover(
+                                    tracks = tracks,
+                                    fallbackArtistUrl = candidate.thumbnailUrl,
+                                    extraFallback = data?.thumbnailUrl
+                                )
+                                Playlist(
+                                    id = "explore_yt_${candidate.browseId}",
+                                    title = candidate.title,
+                                    imageUri = hdCover,
+                                    tracks = tracks,
+                                    createdAt = now
+                                )
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        // Interleave iTunes genre charts and YouTube Music genre playlists for variety
+        val combined = mutableListOf<Playlist>()
+        val maxLen = maxOf(itunesMixes.size, ytMixes.size)
+        for (i in 0 until maxLen) {
+            if (i < itunesMixes.size) combined.add(itunesMixes[i])
+            if (i < ytMixes.size) combined.add(ytMixes[i])
+        }
+
+        exploreMutex.withLock {
+            savePlaylistsToFile(exploreFile, combined, now, fingerprint)
+        }
+
+        combined
+    }
+
+    private fun loadPlaylistsFromFile(file: File): Triple<List<Playlist>, Long, String> {
+        if (!file.exists()) return Triple(emptyList(), 0L, "")
         return try {
-            val root = JSONObject(playlistsFile.readText())
+            val root = JSONObject(file.readText())
             val lastRefresh = root.optLong("lastRefreshTimestamp", 0L)
             val fingerprint = root.optString("artistsFingerprint", "")
             val array = root.optJSONArray("playlists") ?: JSONArray()
@@ -184,7 +361,7 @@ class SuggestedPlaylistsRepository(
         }
     }
 
-    private fun savePlaylistsInternal(playlists: List<Playlist>, timestamp: Long, fingerprint: String) {
+    private fun savePlaylistsToFile(file: File, playlists: List<Playlist>, timestamp: Long, fingerprint: String) {
         try {
             val root = JSONObject().apply {
                 put("lastRefreshTimestamp", timestamp)
@@ -215,7 +392,7 @@ class SuggestedPlaylistsRepository(
                 }
                 put("playlists", array)
             }
-            playlistsFile.writeText(root.toString(2))
+            file.writeText(root.toString(2))
         } catch (e: Exception) {
             e.printStackTrace()
         }

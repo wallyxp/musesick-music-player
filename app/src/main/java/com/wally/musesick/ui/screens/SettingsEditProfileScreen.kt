@@ -92,6 +92,7 @@ fun SettingsEditProfileScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -112,7 +113,7 @@ fun SettingsEditProfileScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            // Save Button in top bar
+            // Save Button in top bar (Dynamic Theme Color)
             Button(
                 onClick = {
                     onSaveProfile(nameInput, selectedImageUri, shouldRemoveAvatar)
@@ -122,8 +123,8 @@ fun SettingsEditProfileScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
@@ -133,7 +134,7 @@ fun SettingsEditProfileScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Save",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp
                 )
             }
@@ -256,11 +257,11 @@ fun SettingsEditProfileScreen(
                 ) {
                     Text(
                         text = "DISPLAY NAME",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.5.sp,
+                        color = Color(0xFF8E8E93),
+                        modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
                     )
 
                     OutlinedTextField(
@@ -268,7 +269,7 @@ fun SettingsEditProfileScreen(
                         onValueChange = { nameInput = it.take(30) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("Guest") },
+                        placeholder = { Text("Guest", color = Color(0xFF8E8E93)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
@@ -276,14 +277,14 @@ fun SettingsEditProfileScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                            focusedContainerColor = Color(0x381A1A1A),
-                            unfocusedContainerColor = Color(0x381A1A1A),
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                            focusedContainerColor = Color.Black,
+                            unfocusedContainerColor = Color.Black,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
                         )
                     )
                 }

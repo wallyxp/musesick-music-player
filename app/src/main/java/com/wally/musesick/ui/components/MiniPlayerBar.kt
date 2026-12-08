@@ -3,7 +3,9 @@ package com.wally.musesick.ui.components
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -38,13 +40,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import com.wally.musesick.R
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.model.AudioFormat
@@ -118,42 +122,33 @@ fun BottomNavigationControlBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 16.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp)
     ) {
         val availableWidth = maxWidth
-        // Increased height on top and bottom: 64dp
-        val barHeight = 64.dp
-        val iconButtonSize = barHeight // Perfect 64x64 circle
-        val gap = 8.dp
+        val barHeight = 58.dp
+        val iconButtonSize = barHeight
+        val gap = 10.dp
 
-        // Miniplayer width matches search resting width
-        val miniPlayerWidth = 220.dp.coerceAtMost(availableWidth - (iconButtonSize * 2 + gap * 2 + 16.dp))
-        val searchRestingWidth = miniPlayerWidth
-        val totalActiveWidth = iconButtonSize + gap + miniPlayerWidth + gap + iconButtonSize
+        val miniPlayerWidth = (availableWidth - iconButtonSize - gap).coerceAtLeast(180.dp)
+        val searchRestingWidth = 180.dp.coerceAtMost(availableWidth)
 
-        val groupTargetOffsetX = ((availableWidth - totalActiveWidth) / 2).coerceAtLeast(0.dp)
-        val searchRestingOffsetX = ((availableWidth - searchRestingWidth) / 2).coerceAtLeast(0.dp)
-
-        val searchTargetOffsetX = if (hasActiveTrack) groupTargetOffsetX else searchRestingOffsetX
+        val searchTargetOffsetX = if (hasActiveTrack) 0.dp else ((availableWidth - searchRestingWidth) / 2).coerceAtLeast(0.dp)
 
         // Animated bouncing offset from center to left (and left to center)
         val searchOffsetX by animateDpAsState(
             targetValue = searchTargetOffsetX,
             animationSpec = spring(
-                dampingRatio = 0.65f,
-                stiffness = 380f
+                dampingRatio = 0.72f,
+                stiffness = 420f
             ),
             label = "search_offset_x"
         )
 
-        // Dynamic width of the search element:
-        // When no track is active: resting width (wider pill, centered)
-        // When track is active: iconButtonSize (exact circle)
         val searchWidth by animateDpAsState(
             targetValue = if (hasActiveTrack) iconButtonSize else searchRestingWidth,
             animationSpec = spring(
-                dampingRatio = 0.65f,
-                stiffness = 380f
+                dampingRatio = 0.72f,
+                stiffness = 420f
             ),
             label = "search_bar_width"
         )
@@ -168,18 +163,18 @@ fun BottomNavigationControlBar(
             modifier = Modifier.graphicsLayer { translationX = searchOffsetX.toPx() }
         )
 
-        // 2. NOW PLAYING BAR (in the middle between search icon and source icon)
+        // 2. VIDEO-STYLE FLOATING MINI PLAYER PILL (Album Art + Title/Artist + Play & Next)
         val nowPlayingStartOffset = searchOffsetX + iconButtonSize + gap
 
         AnimatedVisibility(
             visible = hasActiveTrack,
             enter = slideInHorizontally(
                 initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f)
+                animationSpec = spring(dampingRatio = 0.74f, stiffness = 420f)
             ) + fadeIn(tween(140)),
             exit = slideOutHorizontally(
                 targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f)
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f)
             ) + fadeOut(tween(120)),
             modifier = Modifier
                 .graphicsLayer { translationX = nowPlayingStartOffset.toPx() }
@@ -196,31 +191,6 @@ fun BottomNavigationControlBar(
                 modifier = Modifier
                     .width(miniPlayerWidth)
                     .height(barHeight)
-            )
-        }
-
-        // 3. SOURCE ICON BUTTON (outside the miniplayer on the right side)
-        val sourceStartOffset = searchOffsetX + iconButtonSize + gap + miniPlayerWidth + gap
-
-        AnimatedVisibility(
-            visible = hasActiveTrack,
-            enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f)
-            ) + fadeIn(tween(140)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f)
-            ) + fadeOut(tween(120)),
-            modifier = Modifier.graphicsLayer { translationX = sourceStartOffset.toPx() }
-        ) {
-            val track = miniPlayerState.currentTrack
-            SourceIconButton(
-                isLocal = track?.isLocal == true,
-                size = iconButtonSize,
-                isGlassmorphism = isGlassmorphism,
-                onClick = {},
-                modifier = Modifier.size(iconButtonSize)
             )
         }
     }
@@ -265,15 +235,21 @@ fun SearchPillOrIcon(
     }
 
     val shape = if (hasActiveTrack && width <= (height + 2.dp)) CircleShape else RoundedCornerShape(32.dp)
+    val hazeState = LocalAppHazeState.current
 
     Surface(
         modifier = modifier
             .width(width)
             .height(height)
             .clip(shape)
+            .frostedGlassBlur(
+                hazeState = if (isGlassmorphism) hazeState else null,
+                tintColor = Color(0x7018181C),
+                blurRadius = 22.dp
+            )
             .clickable(onClick = onClick),
         shape = shape,
-        color = surfaceColor,
+        color = if (isGlassmorphism && hazeState != null) Color.Transparent else surfaceColor,
         border = borderStroke,
         tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
         shadowElevation = if (isGlassmorphism) 8.dp else 4.dp
@@ -446,48 +422,13 @@ fun NowPlayingPillBar(
     val track = state.currentTrack ?: return
     var verticalDragAccumulator by remember { mutableFloatStateOf(0f) }
 
-    // Toggle controls mode (double-tap brings out controls; track change resets to song title marquee)
-    var showControls by remember { mutableStateOf(false) }
-
-    LaunchedEffect(track.id) {
-        showControls = false
-    }
-
-    var tapCount by remember { mutableIntStateOf(0) }
-    var pendingTapJob by remember { mutableStateOf<Job?>(null) }
-    val coroutineScope = rememberCoroutineScope()
-
-    // Multi-tap detector: 1 tap -> open full player, 2 taps -> show controls, 3 taps -> stop song
-    val handlePillTap: () -> Unit = {
-        pendingTapJob?.cancel()
-        val nextCount = tapCount + 1
-        tapCount = nextCount
-
-        if (nextCount >= 3) {
-            // Triple tap immediately stops playback and closes miniplayer
-            tapCount = 0
-            pendingTapJob = null
-            onTripleTap()
-        } else {
-            pendingTapJob = coroutineScope.launch {
-                delay(190)
-                val finalCount = tapCount
-                tapCount = 0
-                when (finalCount) {
-                    1 -> onClick()
-                    2 -> showControls = !showControls
-                }
-            }
-        }
-    }
-
     val glassBorder = BorderStroke(
         1.dp,
-        Brush.linearGradient(
+        Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.45f),
+                Color.White.copy(alpha = 0.34f),
                 Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.32f)
+                Color.White.copy(alpha = 0.20f)
             )
         )
     )
@@ -495,12 +436,18 @@ fun NowPlayingPillBar(
     val borderStroke = if (isGlassmorphism) {
         glassBorder
     } else {
-        BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+        BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     }
+    val hazeState = LocalAppHazeState.current
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(30.dp))
+            .frostedGlassBlur(
+                hazeState = hazeState,
+                tintColor = Color(0x7818181C),
+                blurRadius = 24.dp
+            )
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
@@ -517,158 +464,155 @@ fun NowPlayingPillBar(
                     verticalDragAccumulator = 0f
                 }
             )
-            .clickable(onClick = handlePillTap),
-        shape = RoundedCornerShape(32.dp),
-        color = Color(0xFF181818),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onTripleTap
+            ),
+        shape = RoundedCornerShape(30.dp),
+        color = if (hazeState != null) Color.Transparent else Color(0xCC1C1C1E),
         border = borderStroke,
         tonalElevation = 0.dp,
-        shadowElevation = if (isGlassmorphism) 8.dp else 4.dp
+        shadowElevation = 10.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 1. Album art covers the entirety of the miniplayer background
-            val artworkUrl = track.lowResThumbnailUrl ?: track.thumbnailUrl ?: track.highResThumbnailUrl
-            if (!artworkUrl.isNullOrEmpty()) {
-                val context = LocalContext.current
-                val imageRequest = remember(artworkUrl) {
-                    ImageRequest.Builder(context)
-                        .data(artworkUrl)
-                        .size(300, 100)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = track.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF222222))
-                )
-            }
-
-            // Dark scrim overlay for high-contrast readability
+            // Subtle top-down frosted sheen
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
             )
 
-            // 2. Animated Content: Initial Marquee Title/Artist vs Double-tap Controls
-            AnimatedContent(
-                targetState = showControls,
-                transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                },
-                label = "mini_pill_mode",
-                modifier = Modifier.fillMaxSize()
-            ) { isControlsMode ->
-                if (isControlsMode) {
-                    // Controls Mode: Previous, Play/Pause, Next (naked icons without glassmorphism circles)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        IconButton(
-                            onClick = onPrevious,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "Previous",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 10.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 1. Small rounded-square album art (left)
+                val artworkUrl = track.lowResThumbnailUrl ?: track.thumbnailUrl ?: track.highResThumbnailUrl
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2C2C2E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!artworkUrl.isNullOrEmpty()) {
+                        val context = LocalContext.current
+                        val imageRequest = remember(artworkUrl) {
+                            ImageRequest.Builder(context)
+                                .data(artworkUrl)
+                                .size(120, 120)
+                                .crossfade(false)
+                                .build()
                         }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = onTogglePlayPause,
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            if (state.isBuffering) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = onNext,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-                } else {
-                    // Initial Info Mode: Marquee Title on top, Artist name below it
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            ),
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = track.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.82f)
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    } else {
+                        Icon(
+                            imageVector = if (track.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // 2. Source icon + Track title and Artist (center)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (track.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.68f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = track.title,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = track.artist,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.64f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // 3. Play/Pause + FastForward/Next (right, clean Apple Music style)
+                IconButton(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    if (state.isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Next",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
 
-            // 3. Dynamic progress bar along the bottom edge of the pill
+            // Subtle progress indicator along the bottom edge
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
+                    .height(2.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Color.White.copy(alpha = 0.18f))
+                    .background(Color.White.copy(alpha = 0.12f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(state.progressFraction)
-                        .height(2.5.dp)
-                        .background(Color.White)
+                        .fillMaxWidth(state.progressFraction.coerceIn(0f, 1f))
+                        .height(2.dp)
+                        .background(Color.White.copy(alpha = 0.85f))
                 )
             }
         }
@@ -699,4 +643,164 @@ fun MiniPlayerBar(
         isGlassmorphism = false,
         modifier = modifier
     )
+}
+
+enum class ForYouSection(val label: String) {
+    SUGGESTED_FOR_YOU("Suggested For You"),
+    RECENTLY_PLAYED("Recently Played"),
+    PLAYLISTS("Playlists")
+}
+
+@Composable
+fun ForYouFloatingSectionBar(
+    selectedSection: ForYouSection,
+    onSectionSelected: (ForYouSection) -> Unit,
+    isGlassmorphism: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val sections = ForYouSection.entries
+    val hazeState = LocalAppHazeState.current
+    val accent = MaterialTheme.colorScheme.primary
+
+    val glassBorder = BorderStroke(
+        1.dp,
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.34f),
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.20f)
+            )
+        )
+    )
+    val borderStroke = if (isGlassmorphism) {
+        glassBorder
+    } else {
+        BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+    }
+
+    Surface(
+        modifier = modifier
+            .width(216.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .frostedGlassBlur(
+                hazeState = hazeState,
+                tintColor = Color(0x7818181C),
+                blurRadius = 24.dp
+            ),
+        shape = RoundedCornerShape(30.dp),
+        color = if (hazeState != null) Color.Transparent else Color(0xCC1C1C1E),
+        border = borderStroke,
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Matching top-down frosted sheen
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+            ) {
+                val animationsEnabled = LocalAnimationsEnabled.current
+                val selectedIdx = sections.indexOf(selectedSection).coerceAtLeast(0)
+                val slotWidth = maxWidth / sections.size
+                val targetOffset = slotWidth * selectedIdx
+
+                val indicatorOffset by animateDpAsState(
+                    targetValue = targetOffset,
+                    animationSpec = if (animationsEnabled) {
+                        spring(dampingRatio = 0.80f, stiffness = 460f)
+                    } else {
+                        androidx.compose.animation.core.snap()
+                    },
+                    label = "section_indicator_offset"
+                )
+
+                // Sliding frosted accent pill
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(slotWidth)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.28f),
+                                    Color.White.copy(alpha = 0.14f)
+                                )
+                            )
+                        )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    sections.forEach { section ->
+                        val isSelected = section == selectedSection
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
+                            animationSpec = tween(if (animationsEnabled) 180 else 0),
+                            label = "section_icon_color"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.08f else 0.96f,
+                            animationSpec = if (animationsEnabled) {
+                                spring(dampingRatio = 0.72f, stiffness = 480f)
+                            } else {
+                                androidx.compose.animation.core.snap()
+                            },
+                            label = "section_icon_scale"
+                        )
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val icon = when (section) {
+                            ForYouSection.RECENTLY_PLAYED -> Icons.Rounded.History
+                            ForYouSection.SUGGESTED_FOR_YOU -> Icons.Rounded.AutoAwesome
+                            ForYouSection.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { onSectionSelected(section) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = section.label,
+                                tint = iconTint,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

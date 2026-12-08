@@ -100,15 +100,27 @@ import com.wally.musesick.model.UserProfile
 import com.wally.musesick.repository.SettingsRepository
 import com.wally.musesick.repository.YtAccountInfo
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+
+private val AppleSettingsCardBg = Color.Black
+private val AppleSettingsHairline = Color.White.copy(alpha = 0.14f)
+private val AppleSettingsMutedText = Color(0xFF8E8E93)
+private val AppleSettingsChevronTint = Color(0xFF636366)
 
 /**
  * Main Settings Window
@@ -129,6 +141,8 @@ fun SettingsScreen(
     onSyncYtMusic: () -> Unit = {},
     onLogoutYtMusic: () -> Unit = {},
     onOpenAutoSync: () -> Unit = {},
+    animationsEnabled: Boolean = true,
+    onToggleAnimations: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenAppTheme: () -> Unit,
@@ -139,18 +153,20 @@ fun SettingsScreen(
     if (showAccountOptionsDialog && ytAccountInfo != null) {
         AlertDialog(
             onDismissRequest = { showAccountOptionsDialog = false },
+            containerColor = Color.Black,
             title = {
                 Text(
                     text = ytAccountInfo.name,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
             },
             text = {
                 Text(
                     text = "Your YouTube Music account is connected. You can re-sync your playlists or sign out.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = AppleSettingsMutedText
                 )
             },
             confirmButton = {
@@ -159,9 +175,13 @@ fun SettingsScreen(
                         showAccountOptionsDialog = false
                         onSyncYtMusic()
                     },
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
-                    Text("Sync Playlists")
+                    Text("Sync Playlists", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -171,7 +191,7 @@ fun SettingsScreen(
                         onLogoutYtMusic()
                     }
                 ) {
-                    Text("Log Out", color = MaterialTheme.colorScheme.error)
+                    Text("Log Out", color = Color(0xFFFF453A), fontWeight = FontWeight.Medium)
                 }
             }
         )
@@ -180,10 +200,11 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Header
+        // Top Header (Back button kept intact + Apple Music Settings title)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -191,202 +212,207 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlassBackButton(onClick = onBack)
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // Profile Avatar (Offline User Profile photo, or default vector when not set)
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .border(
-                        1.dp,
-                        GlassBorderBrush,
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                val avatarPath = userProfile.avatarPath
-                if (!avatarPath.isNullOrBlank()) {
-                    AsyncImage(
-                        model = File(avatarPath),
-                        contentDescription = userProfile.name,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = "Default Profile",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
+            Spacer(modifier = Modifier.width(14.dp))
             Text(
-                text = userProfile.name.ifBlank { "Guest" },
-                style = MaterialTheme.typography.headlineMedium,
+                text = "Settings",
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = Color.White
             )
         }
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp)
         ) {
-            // USER PROFILE SECTION
+            // Apple-style Profile Card
             item {
-                Text(
-                    text = "USER PROFILE",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                )
-            }
-
-            item {
-                SettingsMenuCard(
-                    icon = Icons.Default.Person,
-                    title = "Edit Profile",
-                    trailingIcon = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    onClick = onOpenEditProfile
-                )
-            }
-
-            // ACCOUNTS & PLAYLIST SYNC SECTION
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "ACCOUNTS & PLAYLIST SYNC",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                )
-            }
-
-            // YouTube Music Card
-            item {
-                val isLoggedIn = ytAccountInfo != null
-                SettingsMenuCard(
-                    icon = Icons.Default.AccountCircle,
-                    title = if (isLoggedIn) "YouTube Music (${ytAccountInfo!!.name})" else "Login with YouTube Music",
-                    subtitle = when {
-                        isSyncingYtAccount -> "Syncing your YouTube Music playlists..."
-                        isLoggedIn -> "Connected • Tap to sync playlists or log out"
-                        else -> "Sign in with Google to sync your playlists"
-                    },
-                    isLoading = isSyncingYtAccount,
-                    onClick = {
-                        if (isLoggedIn) {
-                            showAccountOptionsDialog = true
-                        } else {
-                            onLoginYtMusic()
+                AppleSettingsGroup {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenEditProfile)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black)
+                                .border(0.8.dp, AppleSettingsHairline, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val avatarPath = userProfile.avatarPath
+                            if (!avatarPath.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = File(avatarPath),
+                                    contentDescription = userProfile.name,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Default Profile",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userProfile.name.ifBlank { "Guest" },
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Musesick Profile & Avatar",
+                                fontSize = 13.sp,
+                                color = AppleSettingsMutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = AppleSettingsChevronTint,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                )
+                }
             }
 
-            // Automatic Sync
+            // ACCOUNTS & SYNC SECTION
             item {
-                SettingsMenuCard(
-                    icon = Icons.Default.Sync,
-                    title = "Automatic Sync",
-                    subtitle = autoSyncInterval.label,
-                    trailingIcon = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    isLoading = isSyncingYtAccount,
-                    onClick = onOpenAutoSync
-                )
+                val dynamicAccent = MaterialTheme.colorScheme.primary
+                Column {
+                    AppleSettingsSectionHeader("ACCOUNTS & SYNC")
+                    AppleSettingsGroup {
+                        val isLoggedIn = ytAccountInfo != null
+                        AppleSettingsRow(
+                            icon = Icons.Default.MusicNote,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = if (isLoggedIn) "YouTube Music" else "Sign In to YouTube Music",
+                            subtitle = when {
+                                isSyncingYtAccount -> "Syncing your playlists..."
+                                isLoggedIn -> ytAccountInfo!!.name
+                                else -> "Sync your playlists & library"
+                            },
+                            isLoading = isSyncingYtAccount,
+                            onClick = {
+                                if (isLoggedIn) {
+                                    showAccountOptionsDialog = true
+                                } else {
+                                    onLoginYtMusic()
+                                }
+                            }
+                        )
+                        AppleSettingsInsetDivider()
+                        AppleSettingsRow(
+                            icon = Icons.Default.Sync,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Automatic Sync",
+                            trailingValue = autoSyncInterval.label,
+                            isLoading = isSyncingYtAccount,
+                            onClick = onOpenAutoSync
+                        )
+                    }
+                }
             }
 
+            // APPEARANCE SECTION
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "APPLICATION & UPDATES",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                )
-            }
-
-            // Check for Updates
-            item {
-                SettingsMenuCard(
-                    icon = Icons.Default.SystemUpdate,
-                    title = "Check for Updates",
-                    subtitle = if (isCheckingUpdate) "Checking for new releases..." else "Current version: v$currentVersion",
-                    isLoading = isCheckingUpdate,
-                    onClick = onCheckForUpdates
-                )
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "APPEARANCE & PLAYBACK",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                )
-            }
-
-            // App Theme
-            item {
+                val dynamicAccent = MaterialTheme.colorScheme.primary
                 val themeSubtitle = if (appTheme == AppTheme.CUSTOM_COLOR) {
                     val match = AccentColorPresets.find { it.primaryColor == customAccentColor }
-                    "Choose Color (${match?.name ?: "Custom"})"
+                    match?.name ?: "Custom"
                 } else if (appTheme.availableVariants.isNotEmpty()) {
                     val variantName = appTheme.availableVariants.find { it.id == appThemeVariant }?.displayName ?: appThemeVariant
-                    "${appTheme.displayName} ($variantName)"
+                    "${appTheme.displayName} · $variantName"
                 } else {
                     appTheme.displayName
                 }
 
-                SettingsMenuCard(
-                    icon = Icons.Default.Palette,
-                    title = "App Theme",
-                    subtitle = themeSubtitle,
-                    trailingIcon = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    onClick = onOpenAppTheme
-                )
+                Column {
+                    AppleSettingsSectionHeader("APPEARANCE")
+                    AppleSettingsGroup {
+                        AppleSettingsRow(
+                            icon = Icons.Default.Palette,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "App Theme",
+                            trailingValue = themeSubtitle,
+                            onClick = onOpenAppTheme
+                        )
+                        AppleSettingsInsetDivider()
+                        AppleSettingsSwitchRow(
+                            icon = Icons.Default.AutoAwesome,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Animations",
+                            subtitle = "Story rings, motion covers & transitions",
+                            checked = animationsEnabled,
+                            onCheckedChange = onToggleAnimations
+                        )
+                    }
+                }
             }
 
-            // About / Footer
+            // APPLICATION SECTION
             item {
-                Spacer(modifier = Modifier.height(24.dp))
+                val dynamicAccent = MaterialTheme.colorScheme.primary
+                Column {
+                    AppleSettingsSectionHeader("APPLICATION")
+                    AppleSettingsGroup {
+                        AppleSettingsRow(
+                            icon = Icons.Default.SystemUpdate,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Check for Updates",
+                            trailingValue = if (isCheckingUpdate) "Checking..." else "v$currentVersion",
+                            isLoading = isCheckingUpdate,
+                            onClick = onCheckForUpdates
+                        )
+                    }
+                }
+            }
+
+            // Clean Apple Footer
+            item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                        .padding(top = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "Musesick",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AppleSettingsMutedText
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Version $currentVersion",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.sp,
+                        color = Color(0xFF636366)
                     )
                 }
             }
@@ -421,6 +447,7 @@ fun SettingsAppThemeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -436,14 +463,14 @@ fun SettingsAppThemeScreen(
             Column {
                 Text(
                     text = "App Theme",
-                    style = MaterialTheme.typography.headlineMedium,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = Color.White
                 )
                 Text(
-                    text = "Select appearance style & color palette for app",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Select appearance style & color palette",
+                    fontSize = 13.sp,
+                    color = AppleSettingsMutedText
                 )
             }
         }
@@ -451,19 +478,12 @@ fun SettingsAppThemeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
         ) {
             item {
-                Text(
-                    text = "SELECT APP THEME",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                )
+                AppleSettingsSectionHeader("APPEARANCE")
             }
 
             // All Themes List
@@ -499,8 +519,8 @@ fun SettingsAppThemeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(1.dp, GlassBorderBrush, RoundedCornerShape(12.dp))
+                                        .background(Color.Black)
+                                        .border(0.8.dp, AppleSettingsHairline, RoundedCornerShape(12.dp))
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -566,8 +586,8 @@ fun SettingsAppThemeScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
-                                            .border(1.dp, GlassBorderBrush, RoundedCornerShape(12.dp))
+                                            .background(Color.Black)
+                                            .border(0.8.dp, AppleSettingsHairline, RoundedCornerShape(12.dp))
                                             .padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -678,45 +698,27 @@ private fun ThemeCardWithVariants(
     val primaryColor = MaterialTheme.colorScheme.primary
 
     val cardBorder = if (isAquaSelected) {
-        BorderStroke(
-            1.5.dp,
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFF40C4FF),
-                    Color.White.copy(alpha = 0.6f),
-                    Color(0xFF40C4FF).copy(alpha = 0.85f)
-                )
-            )
-        )
+        BorderStroke(1.2.dp, Color(0xFF40C4FF).copy(alpha = 0.75f))
     } else if (isSelected) {
-        BorderStroke(
-            1.5.dp,
-            Brush.linearGradient(
-                listOf(
-                    primaryColor,
-                    Color.White.copy(alpha = 0.5f),
-                    primaryColor.copy(alpha = 0.75f)
-                )
-            )
-        )
+        BorderStroke(1.2.dp, primaryColor.copy(alpha = 0.85f))
     } else {
-        BorderStroke(1.dp, GlassBorderBrush)
+        BorderStroke(0.5.dp, AppleSettingsHairline)
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .then(
                 if (isAquaSelected) {
                     Modifier
                 } else if (isSelected) {
-                    Modifier.background(primaryColor.copy(alpha = 0.18f))
+                    Modifier.background(AppleSettingsCardBg)
                 } else {
-                    Modifier.background(Color(0x381A1A1A))
+                    Modifier.background(AppleSettingsCardBg)
                 }
             )
-            .border(cardBorder, RoundedCornerShape(16.dp))
+            .border(cardBorder, RoundedCornerShape(14.dp))
             .clickable {
                 onSelectTheme(
                     theme,
@@ -913,255 +915,200 @@ private fun getThemeIcon(theme: AppTheme): ImageVector {
 }
 
 /**
- * Reusable Settings menu item card
+ * Apple Music / iOS Settings UI helper composables
  */
 @Composable
-private fun SettingsMenuCard(
+private fun AppleSettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.5.sp,
+        color = AppleSettingsMutedText,
+        modifier = Modifier.padding(start = 16.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun AppleSettingsGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(AppleSettingsCardBg)
+            .border(0.5.dp, AppleSettingsHairline, RoundedCornerShape(14.dp)),
+        content = content
+    )
+}
+
+@Composable
+private fun AppleSettingsInsetDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 58.dp),
+        thickness = 0.5.dp,
+        color = AppleSettingsHairline
+    )
+}
+
+@Composable
+private fun AppleSettingsRow(
     icon: ImageVector,
+    iconBgColor: Color,
+    iconTint: Color = Color.White,
     title: String,
     subtitle: String? = null,
-    badgeText: String? = null,
-    trailingIcon: ImageVector? = null,
+    trailingValue: String? = null,
+    showChevron: Boolean = true,
     isLoading: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x381A1A1A))
-            .border(
-                1.dp,
-                GlassBorderBrush,
-                RoundedCornerShape(16.dp)
-            )
             .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(30.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(iconBgColor),
+            contentAlignment = Alignment.Center
         ) {
-            // Glassmorphism Menu Icon Container
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .border(
-                        1.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.40f),
-                                Color.White.copy(alpha = 0.10f),
-                                Color.White.copy(alpha = 0.25f)
-                            )
-                        ),
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 12.5.sp,
+                    color = AppleSettingsMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.width(14.dp))
+        if (!trailingValue.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = trailingValue,
+                fontSize = 15.sp,
+                color = AppleSettingsMutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    if (!badgeText.isNullOrEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else if (trailingIcon != null) {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        if (isLoading) {
+            Spacer(modifier = Modifier.width(8.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        } else if (showChevron) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = AppleSettingsChevronTint,
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }
 
-/**
- * Reusable Theme/Style selectable option card
- */
 @Composable
-private fun ThemeOptionSelectCard(
-    title: String,
-    description: String = "",
+private fun AppleSettingsSwitchRow(
     icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
+    iconBgColor: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-
-    val cardBorder = if (isSelected) {
-        BorderStroke(
-            1.5.dp,
-            Brush.linearGradient(
-                listOf(
-                    primaryColor,
-                    Color.White.copy(alpha = 0.5f),
-                    primaryColor.copy(alpha = 0.75f)
-                )
-            )
-        )
-    } else {
-        BorderStroke(1.dp, GlassBorderBrush)
-    }
-
-    Box(
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (isSelected) primaryColor.copy(alpha = 0.18f) else Color(0x381A1A1A)
-            )
-            .border(cardBorder, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(30.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(iconBgColor),
+            contentAlignment = Alignment.Center
         ) {
-            // Glassmorphism Circular Icon Box
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isSelected) {
-                            primaryColor.copy(alpha = 0.25f)
-                        } else {
-                            Color.White.copy(alpha = 0.08f)
-                        }
-                    )
-                    .border(
-                        1.dp,
-                        if (isSelected) {
-                            Brush.linearGradient(
-                                listOf(
-                                    primaryColor,
-                                    Color.White.copy(alpha = 0.5f)
-                                )
-                            )
-                        } else {
-                            Brush.linearGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.35f),
-                                    Color.White.copy(alpha = 0.10f),
-                                    Color.White.copy(alpha = 0.20f)
-                                )
-                            )
-                        },
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isSelected) {
-                        primaryColor
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            if (description.isNotBlank()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp
-                    )
-                }
-            } else {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            RadioButton(
-                selected = isSelected,
-                onClick = onClick,
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = primaryColor,
-                    unselectedColor = Color.White.copy(alpha = 0.4f)
-                )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
             )
         }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 12.5.sp,
+                    color = AppleSettingsMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = dynamicAccent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Color(0xFF39393D),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
     }
 }
 
@@ -1242,6 +1189,7 @@ fun SettingsAutoSyncScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -1270,79 +1218,92 @@ fun SettingsAutoSyncScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
             ) {
                 item {
-                    Text(
-                        text = "CHOOSE SYNC FREQUENCY",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                    )
-                }
-
-                items(SettingsRepository.AutoSyncInterval.values().toList()) { interval ->
-                    ThemeOptionSelectCard(
-                        title = interval.label,
-                        description = interval.subtitle,
-                        icon = Icons.Default.Sync,
-                        isSelected = selectedInterval == interval,
-                        onClick = { onSelectInterval(interval) }
-                    )
+                    Column {
+                        AppleSettingsSectionHeader("SYNC FREQUENCY")
+                        AppleSettingsGroup {
+                            val intervals = SettingsRepository.AutoSyncInterval.values().toList()
+                            intervals.forEachIndexed { idx, interval ->
+                                val isSelected = selectedInterval == interval
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectInterval(interval) }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = interval.label,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = Color.White
+                                        )
+                                        if (interval.subtitle.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = interval.subtitle,
+                                                fontSize = 12.5.sp,
+                                                color = AppleSettingsMutedText
+                                            )
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < intervals.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 16.dp),
+                                        thickness = 0.5.dp,
+                                        color = AppleSettingsHairline
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item {
-                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = if (isLoggedIn) {
                             "Any playlists you create or edit in Musesick are automatically reflected on your YouTube Music playlists. Existing local playlists are also uploaded and linked when syncing."
                         } else {
                             "Log in with YouTube Music in Settings to enable two-way playlist syncing."
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        fontSize = 12.5.sp,
+                        color = AppleSettingsMutedText,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp)
                     )
                 }
             }
         }
 
-        // Bottom-Centered Glassmorphic "Sync Now" Button
+        // Bottom-Centered Dynamic Theme "Sync Now" Pill Button
+        val syncBtnBg = MaterialTheme.colorScheme.primary
+        val syncBtnFg = MaterialTheme.colorScheme.onPrimary
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 24.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                            Color(0x332A2A2A),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                        )
-                    )
-                )
-                .border(
-                    1.5.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            Color.White.copy(alpha = 0.50f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
-                        )
-                    ),
-                    RoundedCornerShape(28.dp)
-                )
+                .clip(RoundedCornerShape(50))
+                .background(syncBtnBg)
                 .clickable(
                     enabled = !isSyncing,
                     onClick = onSyncNow
                 )
-                .padding(horizontal = 36.dp, vertical = 16.dp),
+                .padding(horizontal = 36.dp, vertical = 15.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -1351,30 +1312,30 @@ fun SettingsAutoSyncScreen(
             ) {
                 if (isSyncing) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.primary
+                        color = syncBtnFg
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Syncing...",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = syncBtnFg
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Default.Sync,
                         contentDescription = "Sync Now",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = syncBtnFg,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Sync Now",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = syncBtnFg
                     )
                 }
             }

@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -22,7 +24,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
@@ -103,8 +104,15 @@ import com.wally.musesick.ui.components.AddFavoriteArtistSheet
 import com.wally.musesick.ui.components.BottomNavigationControlBar
 import com.wally.musesick.ui.components.EditPlaylistSheet
 import com.wally.musesick.ui.components.ExistingPlaylistSheet
+import androidx.compose.runtime.CompositionLocalProvider
 import com.wally.musesick.ui.components.GlassmorphicCircleButton
+import com.wally.musesick.ui.components.LocalAnimationsEnabled
+import com.wally.musesick.ui.components.LocalAppHazeState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import com.wally.musesick.ui.components.MiniPlayerBar
+import com.wally.musesick.ui.components.ForYouFloatingSectionBar
+import com.wally.musesick.ui.components.ForYouSection
 import com.wally.musesick.ui.components.NewPlaylistSheet
 import com.wally.musesick.ui.components.SongActionMenuSheet
 import com.wally.musesick.ui.components.NothingFormatBadge
@@ -156,6 +164,7 @@ fun MainScreen(
     val playerThemeVariant by viewModel.playerThemeVariant.collectAsState()
     val customAccentColor by viewModel.customAccentColor.collectAsState()
     val customThemeImagePath by viewModel.customThemeImagePath.collectAsState()
+    val loadingArtistRadioId by viewModel.loadingArtistRadioId.collectAsState()
 
     val currentScreen by viewModel.currentScreen.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -202,9 +211,14 @@ fun MainScreen(
 
     // For You & Search States
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
+    val animatedArtworkUrls by viewModel.animatedArtworkUrls.collectAsState()
     val favoriteArtists by viewModel.favoriteArtists.collectAsState()
     val suggestedPlaylists by viewModel.suggestedPlaylists.collectAsState()
+    val exploreGenrePlaylists by viewModel.exploreGenrePlaylists.collectAsState()
+    val suggestedSongs by viewModel.suggestedSongs.collectAsState()
+    val isLoadingMoreSuggestedSongs by viewModel.isLoadingMoreSuggestedSongs.collectAsState()
     val isSuggestedPlaylistsLoading by viewModel.isSuggestedPlaylistsLoading.collectAsState()
+    val animationsEnabled by viewModel.animationsEnabled.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
     var isAddFavoriteArtistSheetOpen by remember { mutableStateOf(false) }
 
@@ -246,41 +260,31 @@ fun MainScreen(
         }
     }
 
-    // Swipeable pages: For You (0), Playlists (1), Local (2)
-    val pageTitles = remember { listOf("For You", "Playlists", "Local") }
-    val pagerState = rememberPagerState(initialPage = selectedTab.coerceIn(0, 2), pageCount = { 3 })
+    // Two main Home modes toggled via top-left pill: For You (0) & Local (1)
+    val homeModes = remember { listOf("For You", "Local") }
+    val isLocalMode = selectedTab == 1
+    var selectedForYouSection by remember { mutableStateOf(ForYouSection.SUGGESTED_FOR_YOU) }
 
-    val isPlaylistLandedCompletely by remember(pagerState, currentScreen) {
-        derivedStateOf {
-            currentScreen == ScreenState.HOME &&
-            pagerState.currentPage == 1 &&
-            pagerState.settledPage == 1 &&
-            !pagerState.isScrollInProgress &&
-            kotlin.math.abs(pagerState.currentPageOffsetFraction) < 0.01f
-        }
-    }
+    val isForYouLandedCompletely = currentScreen == ScreenState.HOME && !isLocalMode
+    val isLocalLandedCompletely = currentScreen == ScreenState.HOME && isLocalMode
 
-    val isLocalLandedCompletely by remember(pagerState, currentScreen) {
-        derivedStateOf {
-            currentScreen == ScreenState.HOME &&
-            pagerState.currentPage == 2 &&
-            pagerState.settledPage == 2 &&
-            !pagerState.isScrollInProgress &&
-            kotlin.math.abs(pagerState.currentPageOffsetFraction) < 0.01f
-        }
-    }
-
-    val forYouListState = rememberLazyListState()
-    val playlistsGridState = rememberLazyGridState()
+    val suggestedListState = rememberLazyListState()
+    val recentListState = rememberLazyListState()
+    val playlistsListState = rememberLazyListState()
     val localListState = rememberLazyListState()
 
-    val isTopScrolled by remember(pagerState.currentPage) {
+    val activeForYouListState = when (selectedForYouSection) {
+        ForYouSection.SUGGESTED_FOR_YOU -> suggestedListState
+        ForYouSection.RECENTLY_PLAYED -> recentListState
+        ForYouSection.PLAYLISTS -> playlistsListState
+    }
+
+    val isTopScrolled by remember(isLocalMode, selectedForYouSection) {
         derivedStateOf {
-            when (pagerState.currentPage) {
-                0 -> forYouListState.firstVisibleItemIndex > 0 || forYouListState.firstVisibleItemScrollOffset > 0
-                1 -> playlistsGridState.firstVisibleItemIndex > 0 || playlistsGridState.firstVisibleItemScrollOffset > 0
-                2 -> localListState.firstVisibleItemIndex > 0 || localListState.firstVisibleItemScrollOffset > 0
-                else -> false
+            if (!isLocalMode) {
+                activeForYouListState.firstVisibleItemIndex > 0 || activeForYouListState.firstVisibleItemScrollOffset > 0
+            } else {
+                localListState.firstVisibleItemIndex > 0 || localListState.firstVisibleItemScrollOffset > 0
             }
         }
     }
@@ -291,13 +295,12 @@ fun MainScreen(
         isDetailScrolledToBottom = false
     }
 
-    val isHomeScrolledToBottom by remember(pagerState.currentPage) {
+    val isHomeScrolledToBottom by remember(isLocalMode, selectedForYouSection) {
         derivedStateOf {
-            when (pagerState.currentPage) {
-                0 -> !forYouListState.canScrollForward && forYouListState.canScrollBackward
-                1 -> !playlistsGridState.canScrollForward && playlistsGridState.canScrollBackward
-                2 -> !localListState.canScrollForward && localListState.canScrollBackward
-                else -> false
+            if (!isLocalMode) {
+                !activeForYouListState.canScrollForward && activeForYouListState.canScrollBackward
+            } else {
+                !localListState.canScrollForward && localListState.canScrollBackward
             }
         }
     }
@@ -314,7 +317,7 @@ fun MainScreen(
 
     val bottomBlurAlpha by animateFloatAsState(
         targetValue = if (isCurrentScreenAtBottom) 0f else 1f,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = if (animationsEnabled) 280 else 0),
         label = "bottom_blur_alpha"
     )
 
@@ -323,18 +326,6 @@ fun MainScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.onFilesPicked(uris)
-        }
-    }
-
-    LaunchedEffect(pagerState.currentPage) {
-        if (viewModel.selectedTab.value != pagerState.currentPage) {
-            viewModel.setTab(pagerState.currentPage)
-        }
-    }
-
-    LaunchedEffect(selectedTab) {
-        if (pagerState.currentPage != selectedTab) {
-            pagerState.animateScrollToPage(selectedTab)
         }
     }
 
@@ -351,7 +342,7 @@ fun MainScreen(
         return
     }
 
-    BackHandler(enabled = editingPlaylist != null || isFullPlayerOpen || contextMenuTrack != null || isExistingPlaylistSheetOpen || isNewPlaylistSheetOpen || isAddFavoriteArtistSheetOpen || currentScreen != ScreenState.HOME || (currentScreen == ScreenState.HOME && pagerState.currentPage != 0)) {
+    BackHandler(enabled = editingPlaylist != null || isFullPlayerOpen || contextMenuTrack != null || isExistingPlaylistSheetOpen || isNewPlaylistSheetOpen || isAddFavoriteArtistSheetOpen || currentScreen != ScreenState.HOME || (currentScreen == ScreenState.HOME && (isLocalMode || selectedForYouSection != ForYouSection.SUGGESTED_FOR_YOU))) {
         when {
             editingPlaylist != null -> editingPlaylist = null
             isAddFavoriteArtistSheetOpen -> isAddFavoriteArtistSheetOpen = false
@@ -360,10 +351,9 @@ fun MainScreen(
             isNewPlaylistSheetOpen -> viewModel.closeNewPlaylistSheet()
             isFullPlayerOpen -> viewModel.closeFullPlayer()
             currentScreen != ScreenState.HOME -> viewModel.navigateBack()
-            currentScreen == ScreenState.HOME && pagerState.currentPage != 0 -> {
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(0)
-                }
+            currentScreen == ScreenState.HOME && isLocalMode -> viewModel.setTab(0)
+            currentScreen == ScreenState.HOME && selectedForYouSection != ForYouSection.SUGGESTED_FOR_YOU -> {
+                selectedForYouSection = ForYouSection.SUGGESTED_FOR_YOU
             }
         }
     }
@@ -379,6 +369,9 @@ fun MainScreen(
     val isCustomImage = appTheme == AppTheme.CUSTOM_IMAGE || appTheme == AppTheme.AQUA || appTheme == AppTheme.DEFAULT
     val isImageBackground = isCustomImage
 
+    val hazeState = remember { HazeState() }
+
+    CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -487,9 +480,11 @@ fun MainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
+            CompositionLocalProvider(LocalAppHazeState provides hazeState) {
             val isAccountsOrSettings = currentScreen == ScreenState.SETTINGS ||
                     currentScreen == ScreenState.SETTINGS_APP_THEME ||
-                    currentScreen == ScreenState.SETTINGS_AUTO_SYNC
+                    currentScreen == ScreenState.SETTINGS_AUTO_SYNC ||
+                    currentScreen == ScreenState.SETTINGS_EDIT_PROFILE
             val showBottomBar = currentScreen != ScreenState.SEARCH && !isFullPlayerOpen && !isAccountsOrSettings && !isNewPlaylistSheetOpen
             AnimatedVisibility(
                 visible = showBottomBar,
@@ -507,12 +502,12 @@ fun MainScreen(
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     // Smooth gradient overlay in the bottom section
-                    val bg = if (isGlassmorphism) Color(0xDE050505) else MaterialTheme.colorScheme.background
+                    val bg = if (isGlassmorphism) Color(0xCC050505) else MaterialTheme.colorScheme.background
                     val bottomGradientBrush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.25f to bg.copy(alpha = 0.40f),
-                        0.55f to bg.copy(alpha = 0.85f),
-                        0.78f to bg,
+                        0.25f to bg.copy(alpha = 0.25f),
+                        0.55f to bg.copy(alpha = 0.58f),
+                        0.78f to bg.copy(alpha = 0.84f),
                         1.0f to bg
                     )
                     Box(
@@ -533,9 +528,9 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.BottomCenter
                         ) {
-                            // Playlists Tab (Page 1): Floating Plus & Link Buttons above bottom bar in bottom middle
+                            // For You Tab: Floating Frosted Section Bar above Mini Player
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = isPlaylistLandedCompletely,
+                                visible = isForYouLandedCompletely,
                                 enter = slideInVertically(
                                     initialOffsetY = { it },
                                     animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
@@ -545,30 +540,12 @@ fun MainScreen(
                                     animationSpec = spring(dampingRatio = 0.90f, stiffness = 500f)
                                 ) + fadeOut(tween(140))
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    GlassmorphicCircleButton(
-                                        icon = Icons.Default.Link,
-                                        onClick = { isImportPlaylistDialogOpen = true },
-                                        size = 56.dp,
-                                        iconSize = 26.dp,
-                                        contentDescription = "Import Playlist from Link",
-                                        isGlassmorphism = isGlassmorphism
-                                    )
-                                    GlassmorphicCircleButton(
-                                        icon = Icons.Default.Add,
-                                        onClick = { viewModel.openNewPlaylistSheet() },
-                                        size = 56.dp,
-                                        iconSize = 30.dp,
-                                        contentDescription = "New Playlist",
-                                        isGlassmorphism = isGlassmorphism
-                                    )
-                                }
+                                ForYouFloatingSectionBar(
+                                    selectedSection = selectedForYouSection,
+                                    onSectionSelected = { selectedForYouSection = it },
+                                    isGlassmorphism = isGlassmorphism,
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
                             }
 
                             // Local Tab (Page 2): 4 Glassmorphism Circular Buttons (Downloaded, Device, Open, Refresh)
@@ -753,10 +730,13 @@ fun MainScreen(
                     }
                 }
             }
+            }
         }
     ) { _ ->
         Box(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .haze(state = hazeState)
         ) {
             AnimatedContent(
                 targetState = currentScreen,
@@ -782,47 +762,76 @@ fun MainScreen(
                 when (screen) {
                     ScreenState.HOME -> {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // Swipeable windows: Stream (0), Playlist (1), Local (2)
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 1
-                            ) { page ->
-                                when (page) {
-                                    0 -> ForYouTab(
-                                        listState = forYouListState,
+                            // Main toggleable screens: For You <-> Local (swiping inside For You switches sections)
+                            AnimatedContent(
+                                targetState = isLocalMode,
+                                transitionSpec = {
+                                    if (animationsEnabled) {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                    } else {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    }
+                                },
+                                label = "home_mode_toggle",
+                                modifier = Modifier.fillMaxSize()
+                            ) { localActive ->
+                                if (!localActive) {
+                                    val lovedTrackIds = remember(playlists) {
+                                        playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
+                                            ?.tracks?.map { it.id }?.toSet() ?: emptySet()
+                                    }
+                                    ForYouTab(
+                                        suggestedListState = suggestedListState,
+                                        recentListState = recentListState,
+                                        playlistsListState = playlistsListState,
                                         recentlyPlayed = recentlyPlayed,
                                         favoriteArtists = favoriteArtists,
                                         playlists = playlists,
                                         suggestedPlaylists = suggestedPlaylists,
+                                        exploreGenrePlaylists = exploreGenrePlaylists,
+                                        suggestedSongs = suggestedSongs,
+                                        isLoadingMoreSuggestedSongs = isLoadingMoreSuggestedSongs,
+                                        onLoadMoreSuggestedSongs = { viewModel.loadMoreSuggestedSongs() },
                                         isSuggestedPlaylistsLoading = isSuggestedPlaylistsLoading,
+                                        selectedSection = selectedForYouSection,
+                                        onSectionSelected = { selectedForYouSection = it },
+                                        animatedArtworkUrls = animatedArtworkUrls,
+                                        lovedTrackIds = lovedTrackIds,
                                         playingTrackId = currentPlayingTrackId,
                                         isPlaying = isCurrentTrackPlaying,
                                         isOffline = isOffline,
                                         isTrackDownloaded = { viewModel.isSongDownloaded(it) },
                                         onGoToDownloads = {
-                                            coroutineScope.launch { pagerState.animateScrollToPage(2) }
+                                            viewModel.setTab(1)
                                             viewModel.setLocalFormatFilter("DOWNLOADED")
                                         },
                                         onSearchClick = { viewModel.openSearch() },
                                         onSeeAllRecentlyPlayed = { viewModel.openRecentlyPlayed() },
                                         onManageFavoriteArtists = { isAddFavoriteArtistSheetOpen = true },
                                         onCreatePlaylistClick = { viewModel.openNewPlaylistSheet() },
-                                        onArtistClick = { viewModel.selectArtist(it) },
-                                        onPlaylistClick = { viewModel.selectPlaylist(it) },
-                                        onSongClick = { track, list -> viewModel.playTrack(track, list) },
-                                        onSongLongClick = { viewModel.openSongMenu(it) }
-                                    )
-                                    1 -> PlaylistsTab(
-                                        gridState = playlistsGridState,
-                                        playlists = playlists,
-                                        onCreatePlaylistClick = { viewModel.openNewPlaylistSheet() },
                                         onImportPlaylistClick = { isImportPlaylistDialogOpen = true },
+                                        onArtistClick = { viewModel.startArtistRadio(it) },
+                                        loadingArtistRadioId = loadingArtistRadioId,
                                         onPlaylistClick = { viewModel.selectPlaylist(it) },
-                                        onEditPlaylistClick = { editingPlaylist = it },
-                                        onDeletePlaylistClick = { viewModel.deletePlaylist(it.id) }
+                                        onPlayPlaylistDirect = { playlist -> viewModel.playAllFromPlaylist(playlist) },
+                                        onSongClick = { track, list -> viewModel.playTrack(track, list) },
+                                        onSongLongClick = { viewModel.openSongMenu(it) },
+                                        onToggleLove = { viewModel.toggleLoveTrack(it) },
+                                        onShareTrack = { track ->
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                if (track.isLocal) {
+                                                    putExtra(Intent.EXTRA_TEXT, "Listening to ${track.title} by ${track.artist}")
+                                                } else {
+                                                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${track.id}")
+                                                }
+                                            }
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        },
+                                        onAddTrackToPlaylist = { viewModel.openExistingPlaylistSheet(it) }
                                     )
-                                    2 -> LocalTab(
+                                } else {
+                                    LocalTab(
                                         listState = localListState,
                                         allTracks = localTracks,
                                         filteredTracks = filteredLocalTracks,
@@ -895,7 +904,7 @@ fun MainScreen(
                                     .statusBarsPadding()
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
-                                // Title Pill: "For You", "Playlists", "Local" (with glassmorphism and matching search pill styling)
+                                // Title Pill Toggle: "For You" <-> "Local" on tap
                                 Surface(
                                     shape = RoundedCornerShape(28.dp),
                                     color = surfaceColor,
@@ -905,6 +914,8 @@ fun MainScreen(
                                     modifier = Modifier
                                         .height(48.dp)
                                         .align(Alignment.CenterStart)
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .clickable { viewModel.setTab(if (isLocalMode) 0 else 1) }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(
@@ -926,10 +937,14 @@ fun MainScreen(
                                         }
 
                                         AnimatedContent(
-                                            targetState = pageTitles.getOrElse(pagerState.currentPage) { "Stream" },
+                                            targetState = if (isLocalMode) "Local" else "For You",
                                             transitionSpec = {
-                                                (fadeIn() + slideInVertically { -it / 2 }) togetherWith
-                                                        (fadeOut() + slideOutVertically { it / 2 })
+                                                if (animationsEnabled) {
+                                                    (fadeIn() + slideInVertically { -it / 2 }) togetherWith
+                                                            (fadeOut() + slideOutVertically { it / 2 })
+                                                } else {
+                                                    EnterTransition.None togetherWith ExitTransition.None
+                                                }
                                             },
                                             label = "active_screen_title"
                                         ) { title ->
@@ -988,8 +1003,8 @@ fun MainScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        pageTitles.indices.forEach { index ->
-                                            val isSelected = pagerState.currentPage == index
+                                        homeModes.indices.forEach { index ->
+                                            val isSelected = (if (isLocalMode) 1 else 0) == index
                                             Box(
                                                 modifier = Modifier
                                                     .height(5.dp)
@@ -999,11 +1014,7 @@ fun MainScreen(
                                                         if (isSelected) MaterialTheme.colorScheme.primary
                                                         else (if (isGlassmorphism) Color.White.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                                     )
-                                                    .clickable {
-                                                        coroutineScope.launch {
-                                                            pagerState.animateScrollToPage(index)
-                                                        }
-                                                    }
+                                                    .clickable { viewModel.setTab(index) }
                                             )
                                         }
 
@@ -1214,6 +1225,8 @@ fun MainScreen(
                             onSyncYtMusic = { viewModel.refreshYtAccountAndPlaylists(silent = false) },
                             onLogoutYtMusic = { viewModel.logoutYtMusic() },
                             onOpenAutoSync = { viewModel.openAutoSyncSettings() },
+                            animationsEnabled = animationsEnabled,
+                            onToggleAnimations = { viewModel.setAnimationsEnabled(it) },
                             onBack = { viewModel.navigateBack() },
                             onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                             onOpenAppTheme = { viewModel.openAppThemeSettings() }
@@ -1376,18 +1389,22 @@ fun MainScreen(
     AnimatedVisibility(
         visible = isFullPlayerOpen,
         enter = slideInVertically(
-            initialOffsetY = { (it * 0.35f).toInt() },
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 1000f)
-        ) + fadeIn(animationSpec = tween(120)),
+            initialOffsetY = { (it * 0.25f).toInt() },
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 1400f)
+        ) + fadeIn(animationSpec = tween(90)),
         exit = slideOutVertically(
-            targetOffsetY = { (it * 0.35f).toInt() },
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 1000f)
-        ) + fadeOut(animationSpec = tween(100))
+            targetOffsetY = { (it * 0.25f).toInt() },
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 1400f)
+        ) + fadeOut(animationSpec = tween(80))
     ) {
         val fullPlayerState by viewModel.playbackState.collectAsState()
         val currentTrack = fullPlayerState.currentTrack
         val isCurDownloaded = currentTrack?.let { viewModel.isSongDownloaded(it.id) } ?: false
         val curDownloadProgress = currentTrack?.let { viewModel.getSongDownloadProgress(it.id) }
+        val isCurLoved = currentTrack?.let { track ->
+            playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
+                ?.tracks?.any { it.id == track.id } == true
+        } ?: false
 
         FullPlayerSheet(
             state = fullPlayerState,
@@ -1417,6 +1434,8 @@ fun MainScreen(
                     viewModel.downloadSong(track)
                 }
             },
+            isLoved = isCurLoved,
+            onToggleLove = { track -> viewModel.toggleLoveTrack(track) },
             onShareTrack = { track ->
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -1493,5 +1512,6 @@ fun MainScreen(
             },
             isCustomImageTheme = isCustomImage
         )
+    }
     }
 }

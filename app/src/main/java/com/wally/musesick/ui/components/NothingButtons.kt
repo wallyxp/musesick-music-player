@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.compositionLocalOf
 import com.wally.musesick.R
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.ui.theme.LocalAppTheme
@@ -50,6 +51,28 @@ import com.wally.musesick.ui.theme.NothingRed
 import com.wally.musesick.ui.theme.NothingTextMuted
 import com.wally.musesick.ui.theme.NothingTextPrimary
 import com.wally.musesick.ui.theme.NothingTextSecondary
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
+
+val LocalAppHazeState = compositionLocalOf<HazeState?> { null }
+val LocalAnimationsEnabled = compositionLocalOf { true }
+
+fun Modifier.frostedGlassBlur(
+    hazeState: HazeState?,
+    tintColor: Color = Color(0x70161618),
+    blurRadius: Dp = 20.dp,
+    backgroundColor: Color = Color(0xFF141416)
+): Modifier {
+    if (hazeState == null) return this
+    return this.hazeChild(state = hazeState) {
+        this.backgroundColor = backgroundColor
+        this.blurRadius = blurRadius
+        this.tints = listOf(HazeTint(tintColor))
+        this.fallbackTint = HazeTint(tintColor)
+        this.noiseFactor = 0.06f
+    }
+}
 
 @Composable
 fun NothingPillButton(
@@ -180,7 +203,8 @@ fun GlassmorphicCircleButton(
     tint: Color = MaterialTheme.colorScheme.primary,
     isGlassmorphism: Boolean = true
 ) {
-    val baseBg = if (isGlassmorphism) Color(0x3D1A1A1A) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val hazeState = LocalAppHazeState.current
+    val baseBg = if (isGlassmorphism) Color(0x5218181B) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     val bg = if (isSelected) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
     } else baseBg
@@ -203,9 +227,14 @@ fun GlassmorphicCircleButton(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
+            .frostedGlassBlur(
+                hazeState = if (isGlassmorphism) hazeState else null,
+                tintColor = bg,
+                blurRadius = 18.dp
+            )
             .clickable(enabled = enabled, onClick = onClick),
         shape = CircleShape,
-        color = bg,
+        color = if (isGlassmorphism && hazeState != null) Color.Transparent else bg,
         border = borderStroke,
         tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
         shadowElevation = if (isGlassmorphism) 8.dp else 4.dp
@@ -237,8 +266,9 @@ fun GlassBackButton(
 ) {
     val appTheme = LocalAppTheme.current
     val isAqua = appTheme == AppTheme.AQUA
+    val hazeState = LocalAppHazeState.current
 
-    val bg = containerColor ?: if (isGlassmorphism) Color(0x3D1A1A1A) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val bg = containerColor ?: if (isGlassmorphism) Color(0x5218181B) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     val borderStroke = if (borderColor != null) {
         BorderStroke(1.dp, borderColor)
     } else if (isGlassmorphism) {
@@ -253,9 +283,14 @@ fun GlassBackButton(
         modifier = modifier
             .size(buttonSize)
             .clip(CircleShape)
+            .frostedGlassBlur(
+                hazeState = if (isGlassmorphism) hazeState else null,
+                tintColor = bg,
+                blurRadius = 18.dp
+            )
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = bg,
+        color = if (isGlassmorphism && hazeState != null) Color.Transparent else bg,
         border = borderStroke,
         tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
         shadowElevation = if (isGlassmorphism) 8.dp else 4.dp

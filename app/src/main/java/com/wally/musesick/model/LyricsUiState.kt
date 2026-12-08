@@ -8,7 +8,8 @@ sealed class LyricsUiState {
     object Loading : LyricsUiState()
     data class Success(
         val lyrics: List<LyricLine>,
-        val plainLyrics: String? = null
+        val plainLyrics: String? = null,
+        val source: String? = null
     ) : LyricsUiState()
     object Instrumental : LyricsUiState()
     data class Empty(

@@ -1,8 +1,8 @@
 package com.wally.musesick.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,12 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -30,13 +28,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.wally.musesick.model.Artist
 
@@ -70,65 +67,48 @@ fun AddFavoriteArtistSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val sheetBackgroundColor = if (isCustomImageTheme) Color.Black else MaterialTheme.colorScheme.surface
+    val dynamicAccent = MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetBackgroundColor,
+        containerColor = AppleMenuBg,
+        contentColor = Color.White,
         tonalElevation = 0.dp,
-        dragHandle = null
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = { AppleMenuDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(sheetBackgroundColor)
+                .background(AppleMenuBg)
                 .navigationBarsPadding()
-                .padding(vertical = 16.dp)
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 24.dp)
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Manage Favourite Artists",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            AppleMenuHeader(
+                title = "Favourite Artists",
+                subtitle = "Keep your favourite artists one tap away",
+                onClose = onDismiss
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Search text field
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = {
                     searchQuery = it
                     onSearchQueryChange(it)
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                placeholder = { Text("Search artist by name...") },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search artist by name...", color = AppleMenuMutedText) },
                 singleLine = true,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = dynamicAccent
                     )
                 },
                 trailingIcon = {
@@ -140,117 +120,134 @@ fun AddFavoriteArtistSheet(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = AppleMenuMutedText
                             )
                         }
                     }
                 },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
-                )
+                colors = appleMenuTextFieldColors()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            if (isSearching) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            } else if (searchQuery.isNotBlank()) {
-                // Search Results
-                if (searchResults.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No artists found for \"$searchQuery\"",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            when {
+                isSearching -> {
+                    AppleMenuGroup {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = dynamicAccent)
+                        }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
-                    ) {
-                        items(searchResults, key = { it.id }) { artist ->
-                            val isFav = favoriteArtists.any { it.id == artist.id }
-                            ArtistFavoriteRowItem(
-                                artist = artist,
-                                isFavorite = isFav,
-                                onToggle = {
-                                    if (isFav) {
-                                        onRemoveFavorite(artist.id)
-                                    } else {
-                                        onAddFavorite(artist)
+                }
+                searchQuery.isNotBlank() -> {
+                    AppleMenuSectionHeader("SEARCH RESULTS")
+                    if (searchResults.isEmpty()) {
+                        AppleMenuGroup {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No artists found for \"$searchQuery\"",
+                                    fontSize = 14.sp,
+                                    color = AppleMenuMutedText
+                                )
+                            }
+                        }
+                    } else {
+                        AppleMenuGroup {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 380.dp),
+                                contentPadding = PaddingValues(vertical = 2.dp)
+                            ) {
+                                itemsIndexed(searchResults, key = { _, a -> a.id }) { index, artist ->
+                                    val isFav = favoriteArtists.any { it.id == artist.id }
+                                    ArtistFavoriteRowItem(
+                                        artist = artist,
+                                        isFavorite = isFav,
+                                        onToggle = {
+                                            if (isFav) {
+                                                onRemoveFavorite(artist.id)
+                                            } else {
+                                                onAddFavorite(artist)
+                                            }
+                                        }
+                                    )
+                                    if (index < searchResults.lastIndex) {
+                                        AppleMenuInsetDivider(startPadding = 72.dp)
                                     }
                                 }
-                            )
+                            }
                         }
                     }
                 }
-            } else {
-                // When search is blank: show current favorites
-                if (favoriteArtists.isNotEmpty()) {
-                    Text(
-                        text = "Current Favourites (${favoriteArtists.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
-                    ) {
-                        items(favoriteArtists, key = { it.id }) { artist ->
-                            ArtistFavoriteRowItem(
-                                artist = artist,
-                                isFavorite = true,
-                                onToggle = { onRemoveFavorite(artist.id) }
-                            )
+                favoriteArtists.isNotEmpty() -> {
+                    AppleMenuSectionHeader("CURRENT FAVOURITES (${favoriteArtists.size})")
+                    AppleMenuGroup {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            itemsIndexed(favoriteArtists, key = { _, a -> a.id }) { index, artist ->
+                                ArtistFavoriteRowItem(
+                                    artist = artist,
+                                    isFavorite = true,
+                                    onToggle = { onRemoveFavorite(artist.id) }
+                                )
+                                if (index < favoriteArtists.lastIndex) {
+                                    AppleMenuInsetDivider(startPadding = 72.dp)
+                                }
+                            }
                         }
                     }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.FavoriteBorder,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "No favourite artists added yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Search above to add your favourite artists",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
+                }
+                else -> {
+                    AppleMenuGroup {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp, horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(dynamicAccent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FavoriteBorder,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                        tint = dynamicAccent
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = "No Favourite Artists Yet",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Search above to add artists to your collection",
+                                    fontSize = 13.sp,
+                                    color = AppleMenuMutedText
+                                )
+                            }
                         }
                     }
                 }
@@ -266,18 +263,20 @@ private fun ArtistFavoriteRowItem(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val dynamicAccent = MaterialTheme.colorScheme.primary
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(AppleMenuCardBg)
+                .border(0.5.dp, AppleMenuHairline, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (!artist.thumbnailUrl.isNullOrEmpty()) {
@@ -291,40 +290,41 @@ private fun ArtistFavoriteRowItem(
                 Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp)
+                    tint = dynamicAccent,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = artist.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "Artist",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 12.5.sp,
+                color = AppleMenuMutedText
             )
         }
 
         IconButton(
             onClick = onToggle,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(38.dp)
         ) {
             Icon(
                 imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                tint = if (isFavorite) Color(0xFFD71921) else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp)
+                tint = if (isFavorite) dynamicAccent else AppleMenuMutedText,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
 }
+
