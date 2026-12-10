@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +79,7 @@ fun PlaylistsTab(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = null,
                         modifier = Modifier.size(64.dp),
@@ -116,7 +118,7 @@ fun PlaylistsTab(
                             onClick = onCreatePlaylistClick,
                             shape = RoundedCornerShape(16.dp)
                         ) {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
@@ -181,7 +183,7 @@ private fun PlaylistItemCard(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -202,7 +204,7 @@ private fun PlaylistItemCard(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
                         ) {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = Icons.Default.MoreVert,
                                 contentDescription = "Playlist options",
                                 tint = MaterialTheme.colorScheme.onSurface,

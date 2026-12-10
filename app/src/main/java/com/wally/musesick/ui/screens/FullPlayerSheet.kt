@@ -1,5 +1,8 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+import com.wally.musesick.ui.components.themedGlassBorder
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -504,7 +507,7 @@ fun FullPlayerSheet(
                                     .background(Color(0xFF221D1A)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
+                                ThemedIcon(
                                     imageVector = Icons.Default.Album,
                                     contentDescription = null,
                                     modifier = Modifier.size(104.dp),
@@ -558,6 +561,7 @@ fun FullPlayerSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top Centered "Now Playing" Frosted Pill (nothing else)
+            val nowPlayingAppTheme = com.wally.musesick.ui.theme.LocalAppTheme.current
             Box(
                 modifier = Modifier
                     .padding(top = 2.dp)
@@ -567,7 +571,14 @@ fun FullPlayerSheet(
                         tintColor = Color(0x52161618),
                         blurRadius = 22.dp
                     )
-                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                    .border(
+                        if (nowPlayingAppTheme == AppTheme.AQUA || nowPlayingAppTheme == AppTheme.KENJI) {
+                            themedGlassBorder(nowPlayingAppTheme)
+                        } else {
+                            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f))
+                        },
+                        RoundedCornerShape(50)
+                    )
                     .clickable(onClick = onClose)
                     .padding(horizontal = 20.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
@@ -660,7 +671,7 @@ fun FullPlayerSheet(
                                 .clickable { showMoreMenu = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "More options",
                                 tint = Color.White,
@@ -738,7 +749,7 @@ fun FullPlayerSheet(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
+                        ThemedIcon(
                             imageVector = Icons.Rounded.ThumbDown,
                             contentDescription = "Dislike",
                             tint = Color.White,
@@ -759,7 +770,7 @@ fun FullPlayerSheet(
                             .clickable { onToggleLove(track) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
+                        ThemedIcon(
                             imageVector = if (isLoved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (isLoved) "Remove from Loved Songs" else "Add to Loved Songs",
                             tint = if (isLoved) Color(0xFFFF4D6D) else Color.White,
@@ -841,7 +852,7 @@ fun FullPlayerSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Rounded.FastRewind,
                         contentDescription = "Previous",
                         tint = Color.White,
@@ -871,7 +882,7 @@ fun FullPlayerSheet(
                                 strokeWidth = 4.dp
                             )
                         } else {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = Color.White,
@@ -895,7 +906,7 @@ fun FullPlayerSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Rounded.FastForward,
                         contentDescription = "Next",
                         tint = Color.White,
@@ -912,7 +923,7 @@ fun FullPlayerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.AutoMirrored.Rounded.VolumeMute,
                     contentDescription = "Volume down",
                     tint = Color.White.copy(alpha = 0.78f),
@@ -931,7 +942,7 @@ fun FullPlayerSheet(
                     dragTrackHeight = 8.dp,
                     modifier = Modifier.weight(1f)
                 )
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = "Volume up",
                     tint = Color.White.copy(alpha = 0.78f),
@@ -951,7 +962,7 @@ fun FullPlayerSheet(
             ) {
                 // Far Left: Queue list icon (matches screenshot)
                 IconButton(onClick = { showQueue = true }) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
                         contentDescription = "Queue (${queue.size})",
                         tint = Color.White.copy(alpha = 0.90f),
@@ -980,7 +991,7 @@ fun FullPlayerSheet(
                             .clickable { onShareTrack(track) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
+                        ThemedIcon(
                             imageVector = Icons.Rounded.Speaker,
                             contentDescription = "Output / Share",
                             tint = Color.White.copy(alpha = 0.92f),
@@ -1001,7 +1012,7 @@ fun FullPlayerSheet(
                             .clickable { showSleepTimerDialog = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
+                        ThemedIcon(
                             imageVector = Icons.Rounded.Timer,
                             contentDescription = "Sleep Timer",
                             tint = if (sleepTimerSecondsLeft != null) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.92f),
@@ -1026,21 +1037,31 @@ fun FullPlayerSheet(
                             } else Modifier
                         )
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
+                    val currentTheme = com.wally.musesick.ui.theme.LocalAppTheme.current
+                    if (currentTheme == AppTheme.KENJI || currentTheme == AppTheme.AQUA) {
+                        ThemedIcon(
                             imageVector = Icons.Rounded.ChatBubbleOutline,
                             contentDescription = "Lyrics",
                             tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.90f),
                             modifier = Modifier.size(24.dp)
                         )
-                        Icon(
-                            imageVector = Icons.Rounded.FormatQuote,
-                            contentDescription = null,
-                            tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier
-                                .size(12.dp)
-                                .offset(y = (-1).dp)
-                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                contentDescription = "Lyrics",
+                                tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.FormatQuote,
+                                contentDescription = null,
+                                tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .offset(y = (-1).dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1342,9 +1363,9 @@ private fun SquigglyPlayerSeekbar(
     val isAqua = appTheme == AppTheme.AQUA
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    // Active wave color: Aqua and Custom Color use their themed accent; Default/Image use crisp white
+    // Active wave color: Aqua, Kenji, and Custom Color use their themed accent; Default/Image use crisp white
     val activeColor = when (appTheme) {
-        AppTheme.AQUA, AppTheme.CUSTOM_COLOR -> primaryColor
+        AppTheme.AQUA, AppTheme.KENJI, AppTheme.CUSTOM_COLOR -> primaryColor
         else -> Color.White
     }
     val inactiveTrackColor = Color.White.copy(alpha = 0.28f)
@@ -1600,7 +1621,7 @@ private fun SquigglyPlayerSeekbar(
 }
 
 @Composable
-private fun AppleMusicSlider(
+fun AppleMusicSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,

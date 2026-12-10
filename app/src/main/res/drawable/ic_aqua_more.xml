@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Three stacked Aqua crying water teardrops (MoreVert) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3.4 C12,3.4 14.0,5.6 14.0,6.6 C14.0,7.5 13.1,8.2 12,8.2 C10.9,8.2 10.0,7.5 10.0,6.6 C10.0,5.6 12,3.4 12,3.4 Z M12,9.8 C12,9.8 14.0,12.0 14.0,13.0 C14.0,13.9 13.1,14.6 12,14.6 C10.9,14.6 10.0,13.9 10.0,13.0 C10.0,12.0 12,9.8 12,9.8 Z M12,16.2 C12,16.2 14.0,18.4 14.0,19.4 C14.0,20.3 13.1,21.0 12,21.0 C10.9,21.0 10.0,20.3 10.0,19.4 C10.0,18.4 12,16.2 12,16.2 Z" />
+</vector>

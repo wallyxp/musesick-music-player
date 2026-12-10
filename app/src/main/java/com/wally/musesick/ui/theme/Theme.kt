@@ -1,5 +1,8 @@
 package com.wally.musesick.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -115,17 +118,38 @@ fun MusesickAppTheme(
     val currentHour = remember {
         TimeThemeHelper.getCurrentHour()
     }
-    val colorScheme = remember(appTheme, appThemeVariant, customAccentColor, currentHour) {
+    val targetScheme = remember(appTheme, appThemeVariant, customAccentColor, currentHour) {
         when (appTheme) {
             AppTheme.DEFAULT -> createTimeGradientColorScheme(TimeThemeHelper.getAccentColor(currentHour))
             AppTheme.CUSTOM_COLOR -> createCustomColorGlassColorScheme(customAccentColor)
             AppTheme.CUSTOM_IMAGE -> createCustomImageColorScheme()
-            AppTheme.AQUA -> {
-                val palette = ThemePalettes.getPalette(AppTheme.AQUA, appThemeVariant)
+            AppTheme.AQUA, AppTheme.KENJI -> {
+                val palette = ThemePalettes.getPalette(appTheme, appThemeVariant)
                 palette?.toColorScheme() ?: createCustomImageColorScheme()
             }
         }
     }
+
+    val colorAnimSpec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
+    val animatedPrimary = animateColorAsState(targetScheme.primary, colorAnimSpec, label = "theme_primary").value
+    val animatedOnPrimary = animateColorAsState(targetScheme.onPrimary, colorAnimSpec, label = "theme_on_primary").value
+    val animatedPrimaryContainer = animateColorAsState(targetScheme.primaryContainer, colorAnimSpec, label = "theme_primary_container").value
+    val animatedOnPrimaryContainer = animateColorAsState(targetScheme.onPrimaryContainer, colorAnimSpec, label = "theme_on_primary_container").value
+    val animatedSecondary = animateColorAsState(targetScheme.secondary, colorAnimSpec, label = "theme_secondary").value
+    val animatedSurface = animateColorAsState(targetScheme.surface, colorAnimSpec, label = "theme_surface").value
+    val animatedSurfaceVariant = animateColorAsState(targetScheme.surfaceVariant, colorAnimSpec, label = "theme_surface_variant").value
+    val animatedOutline = animateColorAsState(targetScheme.outline, colorAnimSpec, label = "theme_outline").value
+
+    val colorScheme = targetScheme.copy(
+        primary = animatedPrimary,
+        onPrimary = animatedOnPrimary,
+        primaryContainer = animatedPrimaryContainer,
+        onPrimaryContainer = animatedOnPrimaryContainer,
+        secondary = animatedSecondary,
+        surface = animatedSurface,
+        surfaceVariant = animatedSurfaceVariant,
+        outline = animatedOutline
+    )
 
     CompositionLocalProvider(LocalAppTheme provides appTheme) {
         MaterialTheme(
@@ -151,7 +175,7 @@ fun MusesickThemed(
             AppTheme.DEFAULT -> createTimeGradientColorScheme(TimeThemeHelper.getAccentColor(currentHour))
             AppTheme.CUSTOM_COLOR -> createCustomColorGlassColorScheme(customAccentColor ?: Color(0xFFFFA000))
             AppTheme.CUSTOM_IMAGE -> createCustomImageColorScheme()
-            AppTheme.AQUA -> {
+            AppTheme.AQUA, AppTheme.KENJI -> {
                 val palette = ThemePalettes.getPalette(theme, variant)
                 palette?.toColorScheme() ?: createCustomImageColorScheme()
             }

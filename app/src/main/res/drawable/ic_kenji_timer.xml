@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sleep timer with golden collar ring + bone hands -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,13.0 m-7.2,0 a7.2,7.2 0 1,0 14.4,0 a7.2,7.2 0 1,0 -14.4,0 M9.5,3.2 L14.5,3.2 M12,3.2 L12,5.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,13.4 C11.1,13.4 10.5,14.0 10.5,14.6 C10.5,15.1 11.1,15.5 12,15.5 C12.9,15.5 13.5,15.1 13.5,14.6 C13.5,14.0 12.9,13.4 12,13.4 Z M10.3,12.5 m-0.55,0 a0.55,0.65 0 1,0 1.1,0 a0.55,0.65 0 1,0 -1.1,0 M11.4,11.6 m-0.55,0 a0.55,0.65 0 1,0 1.1,0 a0.55,0.65 0 1,0 -1.1,0 M12.6,11.6 m-0.55,0 a0.55,0.65 0 1,0 1.1,0 a0.55,0.65 0 1,0 -1.1,0 M13.7,12.5 m-0.55,0 a0.55,0.65 0 1,0 1.1,0 a0.55,0.65 0 1,0 -1.1,0" />
+</vector>

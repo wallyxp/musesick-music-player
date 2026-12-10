@@ -29,6 +29,8 @@ class SettingsModelsTest {
         assertEquals(AppTheme.DEFAULT, AppTheme.fromString("DEFAULT"))
         assertEquals(AppTheme.AQUA, AppTheme.fromString("AQUA"))
         assertEquals("Aqua", AppTheme.AQUA.displayName)
+        assertEquals(AppTheme.KENJI, AppTheme.fromString("KENJI"))
+        assertEquals("Kenji", AppTheme.KENJI.displayName)
         assertEquals(AppTheme.CUSTOM_COLOR, AppTheme.fromString("CUSTOM_COLOR"))
         assertEquals(AppTheme.CUSTOM_IMAGE, AppTheme.fromString("CUSTOM_IMAGE"))
         assertEquals("Custom Image", AppTheme.CUSTOM_IMAGE.displayName)
@@ -54,14 +56,21 @@ class SettingsModelsTest {
 
     @Test
     fun testThemePalettes_variants() {
-        // Aqua is now a consolidated single theme (Damegami color scheme) without variants
+        // Aqua is now a consolidated single theme (Darugami color scheme) without variants
         assertTrue(AppTheme.AQUA.availableVariants.isEmpty())
 
-        // Palette lookup returns Damegami palette
+        // Palette lookup returns Darugami palette
         val aquaPalette = ThemePalettes.getPalette(AppTheme.AQUA, null)
         assertNotNull("Default palette for AQUA should exist", aquaPalette)
-        assertEquals("damegami", aquaPalette?.id)
+        assertEquals("darugami", aquaPalette?.id)
         assertNotNull("ColorScheme should be generatable", aquaPalette?.toColorScheme())
+
+        // Kenji Golden Retriever theme palette lookup
+        assertTrue(AppTheme.KENJI.availableVariants.isEmpty())
+        val kenjiPalette = ThemePalettes.getPalette(AppTheme.KENJI, null)
+        assertNotNull("Default palette for KENJI should exist", kenjiPalette)
+        assertEquals("kenji", kenjiPalette?.id)
+        assertNotNull("Kenji ColorScheme should be generatable", kenjiPalette?.toColorScheme())
     }
 
     @Test

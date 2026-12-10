@@ -1,0 +1,8 @@
+this file contains the algorithm for songs reels
+
+extract genres from artists selected.
+
+keep an internal track of songs the user is playing the most. extract the genre
+of the top 50 if exists from the user played songs of all time
+
+use the already existing recommendation system to pull out songs from those genres

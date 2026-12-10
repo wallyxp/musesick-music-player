@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -490,7 +492,7 @@ fun PlaylistDetailScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    Icon(
+                                    ThemedIcon(
                                         imageVector = Icons.Default.MusicNote,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -539,7 +541,7 @@ fun PlaylistDetailScreen(
                                     onClick = { showTrackMenu = true },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(
+                                    ThemedIcon(
                                         imageVector = Icons.Default.MoreVert,
                                         contentDescription = "Track options",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,

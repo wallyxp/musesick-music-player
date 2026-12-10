@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Aqua's iconic circular Hairpin Loop Clasp + water droplet + beads -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,10.0 m-5.8,0 a5.8,5.8 0 1,0 11.6,0 a5.8,5.8 0 1,0 -11.6,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.1" />
+    <!-- Top hairpin side beads + Goddess water droplet inside ring -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.4,10.0 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M18.6,10.0 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M12,5.6 C12,5.6 15.0,9.4 15.0,11.3 C15.0,13.0 13.7,14.3 12,14.3 C10.3,14.3 9.0,13.0 9.0,11.3 C9.0,9.4 12,5.6 12,5.6 Z" />
+    <!-- Flowing Hagoromo divine sash ribbon underneath -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.2,18.4 C6.8,20.8 9.6,20.8 12.0,18.8 C14.4,16.8 17.2,16.8 19.8,19.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+</vector>

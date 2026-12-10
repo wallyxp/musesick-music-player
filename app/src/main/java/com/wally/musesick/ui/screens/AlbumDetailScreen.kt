@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -155,7 +157,7 @@ fun AlbumDetailScreen(
                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = Icons.Default.Album,
                                 contentDescription = null,
                                 modifier = Modifier.size(72.dp),

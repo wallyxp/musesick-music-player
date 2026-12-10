@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -297,7 +299,7 @@ fun LocalTrackCard(
         Spacer(modifier = Modifier.width(8.dp))
 
         if (isCurrent) {
-            Icon(
+            ThemedIcon(
                 imageVector = Icons.Default.PlayArrow,
                 contentDescription = "Playing",
                 tint = MaterialTheme.colorScheme.primary,

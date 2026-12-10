@@ -44,9 +44,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.wally.musesick.R
@@ -113,6 +112,8 @@ fun BottomNavigationControlBar(
     onTripleTapNowPlaying: () -> Unit = {},
     onDoubleTapNowPlaying: () -> Unit = onTripleTapNowPlaying,
     isGlassmorphism: Boolean = false,
+    topPadding: Dp = 2.dp,
+    bottomPadding: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
     val triggerSearchExpansion: () -> Unit = {
@@ -122,7 +123,7 @@ fun BottomNavigationControlBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp)
+            .padding(start = 12.dp, end = 12.dp, top = topPadding, bottom = bottomPadding)
     ) {
         val availableWidth = maxWidth
         val barHeight = 58.dp
@@ -210,26 +211,16 @@ fun SearchPillOrIcon(
 ) {
     val appTheme = LocalAppTheme.current
     val isAqua = appTheme == AppTheme.AQUA
-
-    val glassBorder = BorderStroke(
-        1.dp,
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.32f)
-            )
-        )
-    )
+    val isKenji = appTheme == AppTheme.KENJI
 
     val surfaceColor = if (isGlassmorphism) {
-        Color(0x3D1A1A1A)
+        themedGlassFallbackColor(appTheme)
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     }
 
     val borderStroke = if (isGlassmorphism) {
-        glassBorder
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     }
@@ -244,7 +235,7 @@ fun SearchPillOrIcon(
             .clip(shape)
             .frostedGlassBlur(
                 hazeState = if (isGlassmorphism) hazeState else null,
-                tintColor = Color(0x7018181C),
+                tintColor = if (isAqua) Color(0x70071E33) else Color(0x7018181C),
                 blurRadius = 22.dp
             )
             .clickable(onClick = onClick),
@@ -267,10 +258,10 @@ fun SearchPillOrIcon(
             ) { isIconOnly ->
                 if (isIconOnly) {
                     // Circular icon state
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = if (isAqua) Color.White else MaterialTheme.colorScheme.primary,
+                        tint = if (isAqua || isKenji) Color.White else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                 } else {
@@ -294,6 +285,31 @@ fun SearchPillOrIcon(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .height(48.dp)
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 14.dp),
+                                contentScale = ContentScale.FillHeight
+                            )
+                        }
+                    } else if (isKenji) {
+                        // Kenji theme: Search centered in the pill with Kenji peeking up from the bottom edge like Aqua
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+
+                            Image(
+                                painter = painterResource(id = R.drawable.kenji_search_peeking),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .height(50.dp)
                                     .align(Alignment.BottomStart)
                                     .padding(start = 14.dp),
                                 contentScale = ContentScale.FillHeight
@@ -349,26 +365,17 @@ fun SourceIconButton(
 ) {
     val appTheme = LocalAppTheme.current
     val isAqua = appTheme == AppTheme.AQUA
-
-    val glassBorder = BorderStroke(
-        1.dp,
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.32f)
-            )
-        )
-    )
+    val isKenji = appTheme == AppTheme.KENJI
+    val hazeState = LocalAppHazeState.current
 
     val surfaceColor = if (isGlassmorphism) {
-        Color(0x3D1A1A1A)
+        themedGlassFallbackColor(appTheme)
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     }
 
     val borderStroke = if (isGlassmorphism) {
-        glassBorder
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     }
@@ -377,9 +384,14 @@ fun SourceIconButton(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
+            .frostedGlassBlur(
+                hazeState = if (isGlassmorphism) hazeState else null,
+                tintColor = Color(0x7018181C),
+                blurRadius = 22.dp
+            )
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = surfaceColor,
+        color = if (isGlassmorphism && hazeState != null) Color.Transparent else surfaceColor,
         border = borderStroke,
         tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
         shadowElevation = if (isGlassmorphism) 8.dp else 4.dp
@@ -388,10 +400,10 @@ fun SourceIconButton(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            ThemedIcon(
                 imageVector = if (isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
                 contentDescription = if (isLocal) "Local audio" else "Cloud stream",
-                tint = if (isAqua) Color.White else MaterialTheme.colorScheme.primary,
+                tint = if (isAqua || appTheme == AppTheme.KENJI) Color.White else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -422,19 +434,9 @@ fun NowPlayingPillBar(
     val track = state.currentTrack ?: return
     var verticalDragAccumulator by remember { mutableFloatStateOf(0f) }
 
-    val glassBorder = BorderStroke(
-        1.dp,
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.20f)
-            )
-        )
-    )
-
+    val appTheme = LocalAppTheme.current
     val borderStroke = if (isGlassmorphism) {
-        glassBorder
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     }
@@ -469,7 +471,7 @@ fun NowPlayingPillBar(
                 onLongClick = onTripleTap
             ),
         shape = RoundedCornerShape(30.dp),
-        color = if (hazeState != null) Color.Transparent else Color(0xCC1C1C1E),
+        color = if (hazeState != null) Color.Transparent else themedGlassFallbackColor(appTheme),
         border = borderStroke,
         tonalElevation = 0.dp,
         shadowElevation = 10.dp
@@ -521,7 +523,7 @@ fun NowPlayingPillBar(
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        Icon(
+                        ThemedIcon(
                             imageVector = if (track.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.6f),
@@ -541,7 +543,7 @@ fun NowPlayingPillBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
+                        ThemedIcon(
                             imageVector = if (track.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.68f),
@@ -578,7 +580,7 @@ fun NowPlayingPillBar(
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Icon(
+                        ThemedIcon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (state.isPlaying) "Pause" else "Play",
                             tint = Color.White,
@@ -591,7 +593,7 @@ fun NowPlayingPillBar(
                     onClick = onNext,
                     modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Rounded.FastForward,
                         contentDescription = "Next",
                         tint = Color.White,
@@ -647,7 +649,7 @@ fun MiniPlayerBar(
 
 enum class ForYouSection(val label: String) {
     SUGGESTED_FOR_YOU("Suggested For You"),
-    RECENTLY_PLAYED("Recently Played"),
+    NEW_SONGS("New Songs"),
     PLAYLISTS("Playlists")
 }
 
@@ -655,32 +657,35 @@ enum class ForYouSection(val label: String) {
 fun ForYouFloatingSectionBar(
     selectedSection: ForYouSection,
     onSectionSelected: (ForYouSection) -> Unit,
+    availableSections: List<ForYouSection> = ForYouSection.entries,
+    swipeProgressProvider: () -> Float? = { null },
     isGlassmorphism: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val sections = ForYouSection.entries
+    val sections = availableSections.ifEmpty { listOf(ForYouSection.SUGGESTED_FOR_YOU) }
+    val appTheme = LocalAppTheme.current
     val hazeState = LocalAppHazeState.current
     val accent = MaterialTheme.colorScheme.primary
-
-    val glassBorder = BorderStroke(
-        1.dp,
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.20f)
-            )
-        )
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val barWidth by animateDpAsState(
+        targetValue = (sections.size * 72).dp,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.86f, stiffness = 420f)
+        } else {
+            androidx.compose.animation.core.snap()
+        },
+        label = "floating_section_bar_width"
     )
+
     val borderStroke = if (isGlassmorphism) {
-        glassBorder
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     }
 
     Surface(
         modifier = modifier
-            .width(216.dp)
+            .width(barWidth)
             .height(48.dp)
             .clip(RoundedCornerShape(30.dp))
             .frostedGlassBlur(
@@ -689,26 +694,28 @@ fun ForYouFloatingSectionBar(
                 blurRadius = 24.dp
             ),
         shape = RoundedCornerShape(30.dp),
-        color = if (hazeState != null) Color.Transparent else Color(0xCC1C1C1E),
+        color = if (hazeState != null) Color.Transparent else themedGlassFallbackColor(appTheme),
         border = borderStroke,
         tonalElevation = 0.dp,
         shadowElevation = 10.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Matching top-down frosted sheen
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.08f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.12f)
+            // Matching top-down frosted sheen (kept clean for Aqua & Kenji themed glass)
+            if (appTheme != AppTheme.AQUA && appTheme != AppTheme.KENJI) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.12f)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -718,22 +725,30 @@ fun ForYouFloatingSectionBar(
                 val animationsEnabled = LocalAnimationsEnabled.current
                 val selectedIdx = sections.indexOf(selectedSection).coerceAtLeast(0)
                 val slotWidth = maxWidth / sections.size
-                val targetOffset = slotWidth * selectedIdx
+                val slotWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { slotWidth.toPx() }
+                val targetOffsetPx = slotWidthPx * selectedIdx
 
-                val indicatorOffset by animateDpAsState(
-                    targetValue = targetOffset,
+                val animatedOffsetPx by animateFloatAsState(
+                    targetValue = targetOffsetPx,
                     animationSpec = if (animationsEnabled) {
-                        spring(dampingRatio = 0.80f, stiffness = 460f)
+                        spring(dampingRatio = 0.86f, stiffness = 480f)
                     } else {
                         androidx.compose.animation.core.snap()
                     },
-                    label = "section_indicator_offset"
+                    label = "section_indicator_offset_px"
                 )
 
-                // Sliding frosted accent pill
+                // Sliding frosted accent pill driven purely in render phase (zero per-frame recomposition)
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
+                        .graphicsLayer {
+                            val live = swipeProgressProvider()
+                            translationX = if (live != null) {
+                                live.coerceIn(0f, (sections.size - 1).toFloat()) * slotWidthPx
+                            } else {
+                                animatedOffsetPx
+                            }
+                        }
                         .width(slotWidth)
                         .height(40.dp)
                         .clip(RoundedCornerShape(24.dp))
@@ -755,24 +770,19 @@ fun ForYouFloatingSectionBar(
                         val isSelected = section == selectedSection
                         val iconTint by animateColorAsState(
                             targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
-                            animationSpec = tween(if (animationsEnabled) 180 else 0),
+                            animationSpec = tween(if (animationsEnabled) 160 else 0),
                             label = "section_icon_color"
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = if (isSelected) 1.08f else 0.96f,
                             animationSpec = if (animationsEnabled) {
-                                spring(dampingRatio = 0.72f, stiffness = 480f)
+                                spring(dampingRatio = 0.78f, stiffness = 480f)
                             } else {
                                 androidx.compose.animation.core.snap()
                             },
                             label = "section_icon_scale"
                         )
                         val interactionSource = remember { MutableInteractionSource() }
-                        val icon = when (section) {
-                            ForYouSection.RECENTLY_PLAYED -> Icons.Rounded.History
-                            ForYouSection.SUGGESTED_FOR_YOU -> Icons.Rounded.AutoAwesome
-                            ForYouSection.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
-                        }
 
                         Box(
                             modifier = Modifier
@@ -786,17 +796,38 @@ fun ForYouFloatingSectionBar(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = section.label,
-                                tint = iconTint,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
+                            val iconModifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                            when (section) {
+                                ForYouSection.SUGGESTED_FOR_YOU -> ThemedIcon(
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = section.label,
+                                    tint = iconTint,
+                                    modifier = iconModifier
+                                )
+                                ForYouSection.NEW_SONGS -> Icon(
+                                    painter = painterResource(
+                                        id = when (LocalAppTheme.current) {
+                                            AppTheme.KENJI -> R.drawable.ic_kenji_reels
+                                            AppTheme.AQUA -> R.drawable.ic_aqua_reels
+                                            else -> R.drawable.ic_reels_tune
+                                        }
+                                    ),
+                                    contentDescription = section.label,
+                                    tint = iconTint,
+                                    modifier = iconModifier
+                                )
+                                ForYouSection.PLAYLISTS -> ThemedIcon(
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = section.label,
+                                    tint = iconTint,
+                                    modifier = iconModifier
+                                )
+                            }
                         }
                     }
                 }

@@ -1,5 +1,10 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -39,6 +44,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
@@ -77,11 +84,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -91,17 +100,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.wally.musesick.model.Album
 import com.wally.musesick.model.Artist
+import com.wally.musesick.model.NewSongReelItem
 import com.wally.musesick.model.Playlist
 import com.wally.musesick.model.Track
 import com.wally.musesick.repository.YouTubeRepository
-import com.wally.musesick.ui.components.AnimatedAlbumArtwork
 import com.wally.musesick.ui.components.AppleMenuBg
 import com.wally.musesick.ui.components.AppleMenuCardBg
 import com.wally.musesick.ui.components.AppleMenuGroup
@@ -110,33 +121,42 @@ import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import com.wally.musesick.ui.components.AppleMenuMutedText
 import com.wally.musesick.ui.components.ForYouSection
 import com.wally.musesick.ui.components.LocalAnimationsEnabled
+import com.wally.musesick.ui.components.NewSongsReelsFeed
 import com.wally.musesick.ui.theme.NothingRed
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ForYouTab(
-    recentlyPlayed: List<Track>,
+    newSongReels: List<NewSongReelItem>,
     favoriteArtists: List<Artist>,
     playlists: List<Playlist>,
     suggestedPlaylists: List<Playlist> = emptyList(),
     exploreGenrePlaylists: List<Playlist> = emptyList(),
-    suggestedSongs: List<Track> = emptyList(),
-    isLoadingMoreSuggestedSongs: Boolean = false,
-    onLoadMoreSuggestedSongs: () -> Unit = {},
+    suggestedAlbums: List<Album> = emptyList(),
+    isLoadingMoreSuggestedAlbums: Boolean = false,
+    onLoadMoreSuggestedAlbums: () -> Unit = {},
     isSuggestedPlaylistsLoading: Boolean = false,
+    isNewSongsLoading: Boolean = false,
+    isReelsPlaybackAllowed: Boolean = true,
+    isReelsMuted: Boolean = false,
+    onToggleReelsMute: () -> Unit = {},
+    onPlayFullSongFromReel: (Track, List<Track>) -> Unit = { _, _ -> },
+    onEnsureReelResolved: (Int) -> Unit = {},
+    onLoadMoreNewSongs: () -> Unit = {},
+    onRefreshNewSongs: () -> Unit = {},
     selectedSection: ForYouSection = ForYouSection.SUGGESTED_FOR_YOU,
+    availableSections: List<ForYouSection> = ForYouSection.entries,
     onSectionSelected: (ForYouSection) -> Unit = {},
-    animatedArtworkUrls: Map<String, String> = emptyMap(),
+    onSwipeProgressChanged: (Float?) -> Unit = {},
     lovedTrackIds: Set<String> = emptySet(),
-    playingTrackId: String? = null,
-    isPlaying: Boolean = false,
     isOffline: Boolean = false,
-    isTrackDownloaded: (String) -> Boolean = { false },
     onGoToDownloads: (() -> Unit)? = null,
-    onSearchClick: () -> Unit,
-    onSeeAllRecentlyPlayed: () -> Unit,
     onManageFavoriteArtists: () -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onImportPlaylistClick: () -> Unit = {},
@@ -144,47 +164,149 @@ fun ForYouTab(
     loadingArtistRadioId: String? = null,
     onPlaylistClick: (Playlist) -> Unit,
     onPlayPlaylistDirect: (Playlist) -> Unit = { onPlaylistClick(it) },
+    onAlbumClick: (Album) -> Unit = {},
+    onPlayAlbum: (Album) -> Unit = onAlbumClick,
+    onShareAlbum: (Album) -> Unit = {},
     onSongClick: (Track, List<Track>) -> Unit,
     onSongLongClick: ((Track) -> Unit)? = null,
     onToggleLove: (Track) -> Unit = {},
     onShareTrack: (Track) -> Unit = {},
     onAddTrackToPlaylist: (Track) -> Unit = {},
     suggestedListState: LazyListState = rememberLazyListState(),
-    recentListState: LazyListState = rememberLazyListState(),
+    reelsPagerState: PagerState = rememberPagerState(pageCount = { maxOf(newSongReels.size, 1) }),
     playlistsListState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
+    val density = LocalDensity.current
     var peekPlaylist by remember { mutableStateOf<Playlist?>(null) }
 
-    val sections = ForYouSection.entries
+    val sections = availableSections.ifEmpty { listOf(ForYouSection.SUGGESTED_FOR_YOU) }
     val sectionPagerState = rememberPagerState(
         initialPage = sections.indexOf(selectedSection).coerceAtLeast(0),
         pageCount = { sections.size }
     )
+    val pagerAlpha = remember { Animatable(1f) }
+    val pagerShiftPx = remember { Animatable(0f) }
+    var isProgrammaticSwitch by remember { mutableStateOf(false) }
+    val latestSelectedSection by rememberUpdatedState(selectedSection)
+    val latestOnSectionSelected by rememberUpdatedState(onSectionSelected)
+    val latestOnSwipeProgressChanged by rememberUpdatedState(onSwipeProgressChanged)
 
-    // Sync pager -> selectedSection when user swipes horizontally
-    LaunchedEffect(sectionPagerState.currentPage) {
-        val current = sections.getOrNull(sectionPagerState.currentPage)
-        if (current != null && current != selectedSection) {
-            onSectionSelected(current)
+    LaunchedEffect(sections) {
+        val aligned = sections.indexOf(latestSelectedSection).coerceAtLeast(0)
+        if (sectionPagerState.currentPage != aligned) {
+            isProgrammaticSwitch = true
+            try {
+                sectionPagerState.scrollToPage(aligned)
+            } finally {
+                withContext(NonCancellable) {
+                    isProgrammaticSwitch = false
+                }
+            }
         }
     }
 
-    // Sync selectedSection -> pager when user taps an icon in the floating bar
+    // Sync pager -> selectedSection immediately as swipe commits (targetPage) so TopBar/MiniPlayer never lag
+    LaunchedEffect(sectionPagerState) {
+        snapshotFlow {
+            sectionPagerState.targetPage
+        }.collect { target ->
+            if (!isProgrammaticSwitch) {
+                val targetSection = sections.getOrNull(target)
+                if (targetSection != null && targetSection != latestSelectedSection) {
+                    latestOnSectionSelected(targetSection)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(sectionPagerState) {
+        snapshotFlow {
+            if (sectionPagerState.isScrollInProgress && !isProgrammaticSwitch) {
+                sectionPagerState.currentPage + sectionPagerState.currentPageOffsetFraction
+            } else {
+                null
+            }
+        }.collect { progress ->
+            latestOnSwipeProgressChanged(progress)
+        }
+    }
+
+    // Sync selectedSection -> pager smoothly (without interrupting an in-flight user fling already heading to targetIdx)
     LaunchedEffect(selectedSection) {
         val targetIdx = sections.indexOf(selectedSection).coerceAtLeast(0)
-        if (sectionPagerState.currentPage != targetIdx) {
-            if (animationsEnabled) {
-                sectionPagerState.animateScrollToPage(targetIdx)
-            } else {
-                sectionPagerState.scrollToPage(targetIdx)
+        val curIdx = sectionPagerState.currentPage
+        val alreadyFlingingToTarget = sectionPagerState.isScrollInProgress && sectionPagerState.targetPage == targetIdx
+        if (curIdx != targetIdx && !alreadyFlingingToTarget) {
+            isProgrammaticSwitch = true
+            onSwipeProgressChanged(null)
+            try {
+                if (!animationsEnabled) {
+                    pagerAlpha.snapTo(1f)
+                    pagerShiftPx.snapTo(0f)
+                    sectionPagerState.scrollToPage(targetIdx)
+                } else if (kotlin.math.abs(targetIdx - curIdx) == 1) {
+                    pagerAlpha.snapTo(1f)
+                    pagerShiftPx.snapTo(0f)
+                    sectionPagerState.animateScrollToPage(
+                        page = targetIdx,
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 360f)
+                    )
+                } else {
+                    // Direct jump across non-adjacent pages (e.g. Home <-> Playlists):
+                    // directional dissolve past intermediate Reels page without hijacking or flashing Reels
+                    val dir = if (targetIdx > curIdx) 1f else -1f
+                    val travelPx = with(density) { 42.dp.toPx() }
+                    coroutineScope {
+                        launch {
+                            pagerAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
+                            )
+                        }
+                        launch {
+                            pagerShiftPx.animateTo(
+                                targetValue = -dir * travelPx * 0.65f,
+                                animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
+                            )
+                        }
+                    }
+                    sectionPagerState.scrollToPage(targetIdx)
+                    pagerShiftPx.snapTo(dir * travelPx)
+                    coroutineScope {
+                        launch {
+                            pagerAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                )
+                            )
+                        }
+                        launch {
+                            pagerShiftPx.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = 260,
+                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                )
+                            )
+                        }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    pagerAlpha.snapTo(1f)
+                    pagerShiftPx.snapTo(0f)
+                    isProgrammaticSwitch = false
+                }
             }
         }
     }
 
     // Trigger lazy pagination when reaching near end of Suggested For You list
-    LaunchedEffect(suggestedListState, suggestedSongs.size, isLoadingMoreSuggestedSongs, isOffline) {
+    LaunchedEffect(suggestedListState, suggestedAlbums.size, isLoadingMoreSuggestedAlbums, isOffline) {
         snapshotFlow {
             val layoutInfo = suggestedListState.layoutInfo
             val total = layoutInfo.totalItemsCount
@@ -193,8 +315,8 @@ fun ForYouTab(
         }
             .distinctUntilChanged()
             .collect { (lastVisible, total) ->
-                if (!isOffline && !isLoadingMoreSuggestedSongs && total >= 4 && lastVisible >= total - 3) {
-                    onLoadMoreSuggestedSongs()
+                if (!isOffline && !isLoadingMoreSuggestedAlbums && total >= 4 && lastVisible >= total - 3) {
+                    onLoadMoreSuggestedAlbums()
                 }
             }
     }
@@ -220,11 +342,26 @@ fun ForYouTab(
 
     HorizontalPager(
         state = sectionPagerState,
+        key = { sections[it].name },
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = sectionPagerState,
+            snapPositionalThreshold = 0.32f,
+            snapAnimationSpec = spring(dampingRatio = 0.92f, stiffness = 480f)
+        ),
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .clipToBounds()
+            .graphicsLayer {
+                alpha = pagerAlpha.value
+                translationX = pagerShiftPx.value
+            },
         beyondViewportPageCount = 1
     ) { page ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+        ) {
         when (sections[page]) {
             ForYouSection.SUGGESTED_FOR_YOU -> {
                 val unifiedPlaylists = remember(exploreGenrePlaylists, suggestedPlaylists) {
@@ -251,51 +388,42 @@ fun ForYouTab(
                     suggestedForYouItems(
                         suggestedPlaylists = suggestedPlaylists,
                         unifiedPlaylists = unifiedPlaylists,
-                        suggestedSongs = suggestedSongs,
-                        animatedArtworkUrls = animatedArtworkUrls,
-                        lovedTrackIds = lovedTrackIds,
+                        suggestedAlbums = suggestedAlbums,
                         isPlaylistsLoading = isSuggestedPlaylistsLoading,
-                        isLoadingMoreSongs = isLoadingMoreSuggestedSongs,
-                        playingTrackId = playingTrackId,
-                        isPlaying = isPlaying,
-                        animationsEnabled = animationsEnabled,
-                        isTrackDownloaded = isTrackDownloaded,
+                        isLoadingMoreAlbums = isLoadingMoreSuggestedAlbums,
                         onPlaylistClick = onPlaylistClick,
                         onPeekPlaylist = { peekPlaylist = it },
-                        onPlaySong = { track -> onSongClick(track, suggestedSongs) },
-                        onSongLongClick = onSongLongClick,
-                        onToggleLove = onToggleLove,
-                        onShareTrack = onShareTrack,
-                        onAddTrackToPlaylist = onAddTrackToPlaylist,
+                        onAlbumClick = onAlbumClick,
+                        onPlayAlbum = onPlayAlbum,
+                        onShareAlbum = onShareAlbum,
                         onManageFavoriteArtists = onManageFavoriteArtists
                     )
                 }
             }
 
-            ForYouSection.RECENTLY_PLAYED -> LazyColumn(
-                state = recentListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 112.dp, bottom = 190.dp)
-            ) {
-                if (isOffline) {
-                    offlineBannerItem(onGoToDownloads = onGoToDownloads)
-                }
-
-                recentlyPlayedItems(
-                    recentlyPlayed = recentlyPlayed,
-                    animatedArtworkUrls = animatedArtworkUrls,
+            ForYouSection.NEW_SONGS -> {
+                val isReelsActive = isReelsPlaybackAllowed &&
+                    sections.getOrNull(sectionPagerState.settledPage) == ForYouSection.NEW_SONGS
+                NewSongsReelsFeed(
+                    reels = newSongReels,
+                    pagerState = reelsPagerState,
+                    isActive = isReelsActive,
+                    isMuted = isReelsMuted,
+                    isLoading = isNewSongsLoading,
+                    isOffline = isOffline,
                     lovedTrackIds = lovedTrackIds,
-                    playingTrackId = playingTrackId,
-                    isPlaying = isPlaying,
-                    isTrackDownloaded = isTrackDownloaded,
-                    animationsEnabled = animationsEnabled,
-                    onSearchClick = onSearchClick,
-                    onSeeAll = onSeeAllRecentlyPlayed,
-                    onSongClick = onSongClick,
-                    onSongLongClick = onSongLongClick,
+                    onEnsureReelResolved = onEnsureReelResolved,
+                    onLoadMore = onLoadMoreNewSongs,
+                    onRefresh = onRefreshNewSongs,
+                    onToggleMute = onToggleReelsMute,
+                    onPlayFullSong = { track ->
+                        onPlayFullSongFromReel(track, newSongReels.map { it.track })
+                    },
                     onToggleLove = onToggleLove,
-                    onShareTrack = onShareTrack,
-                    onAddTrackToPlaylist = onAddTrackToPlaylist
+                    onBookmarkClick = onAddTrackToPlaylist,
+                    onShareClick = onShareTrack,
+                    onMoreClick = { track -> onSongLongClick?.invoke(track) },
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -315,6 +443,7 @@ fun ForYouTab(
                     onPlaylistClick = onPlaylistClick
                 )
             }
+        }
         }
     }
 }
@@ -428,7 +557,7 @@ private fun LazyListScope.favouriteArtistsItems(
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add favourite artist",
                         tint = MaterialTheme.colorScheme.primary,
@@ -474,7 +603,7 @@ private fun LazyListScope.favouriteArtistsItems(
                                 .border(0.8.dp, AppleMenuHairline, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
+                            ThemedIcon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "Add artist",
                                 tint = MaterialTheme.colorScheme.primary,
@@ -510,22 +639,14 @@ private fun LazyListScope.favouriteArtistsItems(
 private fun LazyListScope.suggestedForYouItems(
     suggestedPlaylists: List<Playlist>,
     unifiedPlaylists: List<Playlist>,
-    suggestedSongs: List<Track>,
-    animatedArtworkUrls: Map<String, String>,
-    lovedTrackIds: Set<String>,
+    suggestedAlbums: List<Album>,
     isPlaylistsLoading: Boolean,
-    isLoadingMoreSongs: Boolean,
-    playingTrackId: String?,
-    isPlaying: Boolean,
-    animationsEnabled: Boolean,
-    isTrackDownloaded: (String) -> Boolean,
+    isLoadingMoreAlbums: Boolean,
     onPlaylistClick: (Playlist) -> Unit,
     onPeekPlaylist: (Playlist) -> Unit,
-    onPlaySong: (Track) -> Unit,
-    onSongLongClick: ((Track) -> Unit)?,
-    onToggleLove: (Track) -> Unit,
-    onShareTrack: (Track) -> Unit,
-    onAddTrackToPlaylist: (Track) -> Unit,
+    onAlbumClick: (Album) -> Unit,
+    onPlayAlbum: (Album) -> Unit,
+    onShareAlbum: (Album) -> Unit,
     onManageFavoriteArtists: () -> Unit
 ) {
     if (isPlaylistsLoading) {
@@ -545,7 +666,7 @@ private fun LazyListScope.suggestedForYouItems(
         }
     }
 
-    if (suggestedPlaylists.isEmpty() && unifiedPlaylists.isEmpty() && suggestedSongs.isEmpty()) {
+    if (suggestedPlaylists.isEmpty() && unifiedPlaylists.isEmpty() && suggestedAlbums.isEmpty()) {
         if (!isPlaylistsLoading) {
             item(key = "suggested_empty", contentType = "empty") {
                 Column(
@@ -566,7 +687,7 @@ private fun LazyListScope.suggestedForYouItems(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Add favourite artists to discover tailored mixes & genre playlists",
+                        text = "Add favourite artists to discover tailored playlists & albums",
                         fontSize = 13.sp,
                         color = AppleMenuMutedText,
                         textAlign = TextAlign.Center
@@ -588,7 +709,7 @@ private fun LazyListScope.suggestedForYouItems(
         return
     }
 
-    // 1. Keep Generated Playlists As-Is (Reels horizontal strip)
+    // 1. Generated Playlists strip
     if (suggestedPlaylists.isNotEmpty()) {
         item(key = "generated_playlists_row", contentType = "generated_playlists") {
             LazyRow(
@@ -701,8 +822,8 @@ private fun LazyListScope.suggestedForYouItems(
         }
     }
 
-    // 2. Merged Explore Section: Bento blocks of playlists interspersed with lazy Suggested Songs
-    if (unifiedPlaylists.isNotEmpty() || suggestedSongs.isNotEmpty()) {
+    // 2. Merged Explore Section: Bento blocks of playlists interspersed with Suggested Albums
+    if (unifiedPlaylists.isNotEmpty() || suggestedAlbums.isNotEmpty()) {
         item(key = "explore_section_header", contentType = "section_header") {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
@@ -716,8 +837,8 @@ private fun LazyListScope.suggestedForYouItems(
         }
 
         val bentoChunks = unifiedPlaylists.chunked(3)
-        val songChunks = suggestedSongs.chunked(3)
-        val totalInterleavedStages = maxOf(bentoChunks.size, songChunks.size)
+        val albumChunks = suggestedAlbums.chunked(3)
+        val totalInterleavedStages = maxOf(bentoChunks.size, albumChunks.size)
 
         for (stage in 0 until totalInterleavedStages) {
             if (stage < bentoChunks.size) {
@@ -737,31 +858,21 @@ private fun LazyListScope.suggestedForYouItems(
                 }
             }
 
-            if (stage < songChunks.size) {
-                val songsBatch = songChunks[stage]
+            if (stage < albumChunks.size) {
+                val albumsBatch = albumChunks[stage]
                 itemsIndexed(
-                    items = songsBatch,
-                    key = { _, track -> "sug_post_${stage}_${track.id}" },
-                    contentType = { _, _ -> "track_ig_post" }
-                ) { index, track ->
+                    items = albumsBatch,
+                    key = { _, album -> "sug_album_${stage}_${album.browseId ?: album.id}" },
+                    contentType = { _, _ -> "album_ig_post" }
+                ) { index, album ->
                     if (index > 0) Spacer(modifier = Modifier.height(16.dp))
-                    TrackInstagramPostCard(
-                        track = track,
-                        animatedArtworkUrl = animatedArtworkUrls[track.id],
-                        statusPrefix = "Suggested for you",
-                        isLoved = lovedTrackIds.contains(track.id),
-                        isPlayingThis = playingTrackId == track.id && isPlaying,
-                        isDownloaded = isTrackDownloaded(track.id),
-                        animationsEnabled = animationsEnabled,
-                        onPlayClick = { onPlaySong(track) },
-                        onMoreClick = if (onSongLongClick != null) {
-                            { onSongLongClick(track) }
-                        } else null,
-                        onToggleLove = { onToggleLove(track) },
-                        onShareClick = { onShareTrack(track) },
-                        onBookmarkClick = { onAddTrackToPlaylist(track) }
+                    AlbumInstagramPostCard(
+                        album = album,
+                        onOpenAlbum = { onAlbumClick(album) },
+                        onPlayAlbum = { onPlayAlbum(album) },
+                        onShareAlbum = { onShareAlbum(album) }
                     )
-                    if (index == songsBatch.lastIndex) {
+                    if (index == albumsBatch.lastIndex) {
                         Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
@@ -769,8 +880,8 @@ private fun LazyListScope.suggestedForYouItems(
         }
     }
 
-    if (isLoadingMoreSongs) {
-        item(key = "suggested_songs_footer_loader", contentType = "footer_loader") {
+    if (isLoadingMoreAlbums) {
+        item(key = "suggested_albums_footer_loader", contentType = "footer_loader") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -785,7 +896,7 @@ private fun LazyListScope.suggestedForYouItems(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Loading more songs...",
+                    text = "Loading more albums...",
                     fontSize = 12.5.sp,
                     color = AppleMenuMutedText
                 )
@@ -920,172 +1031,16 @@ private fun ExplorePlaylistBentoGroup(
     }
 }
 
-private fun LazyListScope.recentlyPlayedItems(
-    recentlyPlayed: List<Track>,
-    animatedArtworkUrls: Map<String, String>,
-    lovedTrackIds: Set<String>,
-    playingTrackId: String?,
-    isPlaying: Boolean,
-    isTrackDownloaded: (String) -> Boolean,
-    animationsEnabled: Boolean,
-    onSearchClick: () -> Unit,
-    onSeeAll: () -> Unit,
-    onSongClick: (Track, List<Track>) -> Unit,
-    onSongLongClick: ((Track) -> Unit)?,
-    onToggleLove: (Track) -> Unit,
-    onShareTrack: (Track) -> Unit,
-    onAddTrackToPlaylist: (Track) -> Unit
-) {
-    item(key = "recent_header", contentType = "section_header") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Recently Played",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            TextButton(onClick = onSeeAll) {
-                Text(
-                    text = "See all",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-
-    if (recentlyPlayed.isEmpty()) {
-        item(key = "recent_empty", contentType = "empty") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AppleMenuCardBg)
-                    .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(16.dp))
-                    .padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Your Feed Is Quiet",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Play any track to populate your recent feed",
-                    fontSize = 13.sp,
-                    color = AppleMenuMutedText,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = onSearchClick,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Find Music", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        return
-    }
-
-    val postTracks = recentlyPlayed.take(5)
-    itemsIndexed(
-        items = postTracks,
-        key = { _, track -> "recent_post_${track.id}" },
-        contentType = { _, _ -> "track_ig_post" }
-    ) { index, track ->
-        if (index > 0) Spacer(modifier = Modifier.height(16.dp))
-        TrackInstagramPostCard(
-            track = track,
-            animatedArtworkUrl = animatedArtworkUrls[track.id],
-            statusPrefix = "Played recently",
-            isLoved = lovedTrackIds.contains(track.id),
-            isPlayingThis = playingTrackId == track.id && isPlaying,
-            isDownloaded = isTrackDownloaded(track.id),
-            animationsEnabled = animationsEnabled,
-            onPlayClick = { onSongClick(track, recentlyPlayed) },
-            onMoreClick = if (onSongLongClick != null) {
-                { onSongLongClick(track) }
-            } else null,
-            onToggleLove = { onToggleLove(track) },
-            onShareClick = { onShareTrack(track) },
-            onBookmarkClick = { onAddTrackToPlaylist(track) }
-        )
-    }
-}
-
 @Composable
-private fun TrackInstagramPostCard(
-    track: Track,
-    animatedArtworkUrl: String?,
-    statusPrefix: String,
-    isLoved: Boolean,
-    isPlayingThis: Boolean,
-    isDownloaded: Boolean,
-    animationsEnabled: Boolean,
-    onPlayClick: () -> Unit,
-    onMoreClick: (() -> Unit)?,
-    onToggleLove: () -> Unit,
-    onShareClick: () -> Unit,
-    onBookmarkClick: () -> Unit
+private fun AlbumInstagramPostCard(
+    album: Album,
+    onOpenAlbum: () -> Unit,
+    onPlayAlbum: () -> Unit,
+    onShareAlbum: () -> Unit
 ) {
-    var heartBurstNonce by remember(track.id) { mutableIntStateOf(0) }
-    var showHeartBurst by remember(track.id) { mutableStateOf(false) }
-
-    LaunchedEffect(heartBurstNonce, animationsEnabled) {
-        if (heartBurstNonce > 0 && animationsEnabled) {
-            showHeartBurst = true
-            delay(600L)
-            showHeartBurst = false
-        }
+    val artwork = remember(album.id, album.thumbnailUrl) {
+        YouTubeRepository.toHighResThumbnailUrl(album.thumbnailUrl) ?: album.thumbnailUrl
     }
-
-    val heartBurstScale by animateFloatAsState(
-        targetValue = if (showHeartBurst) 1.18f else 0.1f,
-        animationSpec = if (animationsEnabled) {
-            spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow)
-        } else snap(),
-        label = "igPostHeartBurstScale"
-    )
-    val heartBurstAlpha by animateFloatAsState(
-        targetValue = if (showHeartBurst) 1f else 0f,
-        animationSpec = tween(durationMillis = if (!animationsEnabled) 0 else if (showHeartBurst) 140 else 240),
-        label = "igPostHeartBurstAlpha"
-    )
-
-    val smallThumb = track.lowResThumbnailUrl ?: track.thumbnailUrl
-    val artwork = track.highResThumbnailUrl ?: track.thumbnailUrl ?: track.lowResThumbnailUrl
 
     Box(
         modifier = Modifier
@@ -1095,27 +1050,33 @@ private fun TrackInstagramPostCard(
             .clip(RoundedCornerShape(18.dp))
             .background(AppleMenuCardBg)
             .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(18.dp))
-            .pointerInput(track.id, isLoved) {
-                detectTapGestures(
-                    onTap = { onPlayClick() },
-                    onDoubleTap = {
-                        if (!isLoved) {
-                            onToggleLove()
-                        }
-                        heartBurstNonce++
-                    }
+            .clickable(onClick = onOpenAlbum)
+    ) {
+        // 1. Full-bleed HD Album Cover
+        if (!artwork.isNullOrEmpty()) {
+            AsyncImage(
+                model = artwork,
+                contentDescription = album.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Album,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(64.dp)
                 )
             }
-    ) {
-        // 1. Full-bleed Animated / High-Res Cover Art filling 100% of card
-        AnimatedAlbumArtwork(
-            fallbackImageUrl = artwork,
-            animatedArtworkUrl = animatedArtworkUrl,
-            contentDescription = track.title,
-            modifier = Modifier.fillMaxSize()
-        )
+        }
 
-        // 2. Top Black Gradient scrim for header legibility
+        // 2. Top Black Gradient scrim
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1132,7 +1093,7 @@ private fun TrackInstagramPostCard(
                 )
         )
 
-        // 3. Bottom Black Gradient strictly 1/4.5th of the card height
+        // 3. Bottom Black Gradient 1/4.5th of the card height
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1149,7 +1110,7 @@ private fun TrackInstagramPostCard(
                 )
         )
 
-        // 4. Top Header overlaid on top gradient
+        // 4. Top Artist Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1165,16 +1126,16 @@ private fun TrackInstagramPostCard(
                     .border(0.8.dp, MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (!smallThumb.isNullOrEmpty()) {
+                if (!artwork.isNullOrEmpty()) {
                     AsyncImage(
-                        model = smallThumb,
+                        model = artwork,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.Person,
+                        imageVector = Icons.Default.Album,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -1183,65 +1144,24 @@ private fun TrackInstagramPostCard(
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = track.artist,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isDownloaded) {
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Downloaded",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
                 Text(
-                    text = if (isPlayingThis) "Playing · ${track.audioFormat.label}" else "$statusPrefix · ${track.audioFormat.label}",
+                    text = album.artist,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = if (!album.year.isNullOrBlank()) "Suggested album · ${album.year}" else "Suggested album"
+                Text(
+                    text = meta,
                     fontSize = 11.5.sp,
-                    color = if (isPlayingThis) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f)
+                    color = Color.White.copy(alpha = 0.75f)
                 )
             }
-            if (onMoreClick != null) {
-                IconButton(
-                    onClick = onMoreClick,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Song options",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
 
-        // 5. Heart Pop Animation on Double Tap
-        if (showHeartBurst && animationsEnabled) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(88.dp)
-                    .graphicsLayer {
-                        scaleX = heartBurstScale
-                        scaleY = heartBurstScale
-                        alpha = heartBurstAlpha
-                    }
-            )
-        }
-
-        // 6. Bottom Controls & Song Info inside the 1/4.5th bottom gradient
+        // 5. Bottom Controls & Album Info
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1251,7 +1171,7 @@ private fun TrackInstagramPostCard(
             verticalArrangement = Arrangement.Bottom
         ) {
             Text(
-                text = "${track.title} · ${track.artist}",
+                text = "${album.title} · ${album.artist}",
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -1265,48 +1185,36 @@ private fun TrackInstagramPostCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onToggleLove,
+                    onClick = onPlayAlbum,
                     modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = if (isLoved) "Remove from Loved Songs" else "Add to Loved Songs",
-                        tint = if (isLoved) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = Modifier.size(23.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onPlayClick,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Play",
+                    ThemedIcon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play album",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
                 }
                 IconButton(
-                    onClick = onShareClick,
+                    onClick = onOpenAlbum,
                     modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "Share track",
+                    ThemedIcon(
+                        imageVector = Icons.Default.Album,
+                        contentDescription = "Open album",
                         tint = Color.White,
                         modifier = Modifier.size(21.dp)
                     )
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 IconButton(
-                    onClick = onBookmarkClick,
+                    onClick = onShareAlbum,
                     modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.BookmarkBorder,
-                        contentDescription = "Save to playlist",
+                    ThemedIcon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share album",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -1345,7 +1253,7 @@ private fun LazyListScope.playlistsSectionItems(
                     )
                 }
                 TextButton(onClick = onCreatePlaylistClick) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
                         tint = dynamicAccent,
@@ -1770,7 +1678,7 @@ private fun CollageCell(
                 contentScale = ContentScale.Crop
             )
         } else {
-            Icon(
+            ThemedIcon(
                 imageVector = if (isLoved) Icons.Default.Favorite else Icons.Default.MusicNote,
                 contentDescription = null,
                 tint = accent.copy(alpha = 0.25f),
@@ -1803,7 +1711,7 @@ private fun NewCollectionGridTile(
                     .background(dynamicAccent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "New Collection",
                     tint = dynamicAccent,

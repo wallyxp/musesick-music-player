@@ -74,10 +74,10 @@ object ThemePalettes {
         onBackground = Color.White,
         onSurface = Color.White,
         onSurfaceVariant = Color(0xFFDDDDDD),
-        primary = Color(0xFFFFB74D), // Aqua signature warm radiant gold
+        primary = Color(0xFFE0A82E), // Ochre yellow with golden tint
         onPrimary = Color.Black,
-        primaryContainer = Color(0x4DFFB74D),
-        onPrimaryContainer = Color(0xFFFFE082),
+        primaryContainer = Color(0x4DE0A82E),
+        onPrimaryContainer = Color(0xFFFFF2C2),
         secondary = Color(0xFF81D4FA), // Celestial Aqua ice-blue
         onSecondary = Color.Black,
         secondaryContainer = Color(0x3381D4FA),
@@ -120,10 +120,42 @@ object ThemePalettes {
         onError = Color.White
     )
 
+    private val KENJI_GOLDEN = ThemePalette(
+        id = "kenji",
+        displayName = "Kenji",
+        isDark = true,
+        background = Color.Transparent,
+        surface = Color(0xB31E1810),
+        surfaceVariant = Color(0x4D362B1D),
+        onBackground = Color.White,
+        onSurface = Color.White,
+        onSurfaceVariant = Color(0xFFE6DCCE),
+        primary = Color(0xFFF5B041), // Warm Golden Retriever honey-amber
+        onPrimary = Color.Black,
+        primaryContainer = Color(0x4DF5B041),
+        onPrimaryContainer = Color(0xFFFFF3D1),
+        secondary = Color(0xFFFFD180),
+        onSecondary = Color.Black,
+        secondaryContainer = Color(0x33FFD180),
+        onSecondaryContainer = Color(0xFFFFF8E1),
+        tertiary = Color(0xFFD7CCC8),
+        onTertiary = Color.Black,
+        tertiaryContainer = Color(0x33D7CCC8),
+        onTertiaryContainer = Color(0xFFF5EFE6),
+        outline = Color(0x40FFFFFF),
+        outlineVariant = Color(0x26FFFFFF),
+        error = Color(0xFFFF5252),
+        onError = Color.White
+    )
+
     private val PALETTES: Map<AppTheme, Map<String, ThemePalette>> = mapOf(
         AppTheme.AQUA to mapOf(
-            "" to AQUA_DAMEGAMI,
-            "damegami" to AQUA_DAMEGAMI
+            "" to AQUA_DARUGAMI,
+            "darugami" to AQUA_DARUGAMI,
+            "damegami" to AQUA_DARUGAMI
+        ),
+        AppTheme.KENJI to mapOf(
+            "" to KENJI_GOLDEN
         )
     )
 

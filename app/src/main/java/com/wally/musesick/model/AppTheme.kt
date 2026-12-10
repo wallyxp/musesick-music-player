@@ -19,7 +19,11 @@ enum class AppTheme(
     ),
     AQUA(
         displayName = "Aqua",
-        description = "Immersive water goddess theme with Damegami artwork background, custom cutouts and vibrant glassmorphism"
+        description = "Immersive water goddess theme with Darugami artwork background, golden-ochre accents and vibrant glassmorphism"
+    ),
+    KENJI(
+        displayName = "Kenji",
+        description = "Warm Golden Retriever theme featuring Kenji wallpaper, honey-gold accents, peeking puppy buddies and paw-themed icons"
     ),
     CUSTOM_IMAGE(
         displayName = "Custom Image",

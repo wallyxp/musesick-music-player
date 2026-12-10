@@ -1,0 +1,59 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="110dp"
+    android:height="110dp"
+    android:viewportWidth="110"
+    android:viewportHeight="110">
+    <!-- Expressive Golden Retriever (Kenji) outline for empty states -->
+    <!-- Top & side head contour -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,36 C34,21 44,14 55,14 C66,14 76,21 76,36 C78,44 77,54 73,63 C69,75 63,83 55,83 C47,83 41,75 37,63 C33,54 32,44 34,36 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+    <!-- Left floppy ear -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35,28 C21,29 14,44 16,61 C18,71 25,75 31,70 C34,67 35,61 35,54"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+    <!-- Right floppy ear -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M75,28 C89,29 96,44 94,61 C92,71 85,75 79,70 C76,67 75,61 75,54"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+    <!-- Friendly eyes & eyebrow warmth -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,44 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 M66,44 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <!-- Soft rounded snout nose -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48.5,58 C48.5,55.2 51.4,54 55,54 C58.6,54 61.5,55.2 61.5,58 C61.5,61.2 57.8,65 55,65 C52.2,65 48.5,61.2 48.5,58 Z" />
+    <!-- Smile & tongue -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,68 C48.5,73 52.5,73 55,69 C57.5,73 61.5,73 65,68 M55,65 L55,69"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+    <!-- Collar & bone tag below -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,84 C43,89 67,89 73,84 M55,88 L55,94"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.0" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M55,97 m-4.5,0 a4.5,4.5 0 1,0 9.0,0 a4.5,4.5 0 1,0 -9.0,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4" />
+</vector>

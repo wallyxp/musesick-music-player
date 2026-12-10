@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Search lens + handle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M10.6,10.6 m-7.2,0 a7.2,7.2 0 1,0 14.4,0 a7.2,7.2 0 1,0 -14.4,0 M16.0,16.0 L20.8,20.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+    <!-- Water Goddess teardrop inside lens -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.6,6.3 C10.6,6.3 13.4,9.8 13.4,11.6 C13.4,13.2 12.1,14.5 10.6,14.5 C9.1,14.5 7.8,13.2 7.8,11.6 C7.8,9.8 10.6,6.3 10.6,6.3 Z" />
+</vector>

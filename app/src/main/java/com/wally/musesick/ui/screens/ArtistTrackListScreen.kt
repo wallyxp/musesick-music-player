@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -212,7 +214,7 @@ fun ArtistTrackListScreen(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            ThemedIcon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Play All")
                         }
@@ -222,7 +224,7 @@ fun ArtistTrackListScreen(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            ThemedIcon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Shuffle")
                         }
@@ -318,7 +320,7 @@ private fun TrackListRow(
             contentAlignment = Alignment.CenterStart
         ) {
             if (isCurrent) {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Playing",
                     tint = MaterialTheme.colorScheme.primary,
@@ -351,7 +353,7 @@ private fun TrackListRow(
                     contentScale = ContentScale.Crop
                 )
             } else {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.Album,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -406,7 +408,7 @@ private fun TrackListRow(
             onClick = onOptionsClick,
             modifier = Modifier.size(36.dp)
         ) {
-            Icon(
+            ThemedIcon(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = "Options",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,

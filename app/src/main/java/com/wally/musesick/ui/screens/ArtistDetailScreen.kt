@@ -1,5 +1,7 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.ThemedIcon
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -585,7 +587,7 @@ fun AlbumCard(
                     contentScale = ContentScale.Crop
                 )
             } else {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.Album,
                     contentDescription = null,
                     modifier = Modifier.size(48.dp),
@@ -645,7 +647,7 @@ fun SongListItem(
             contentAlignment = Alignment.CenterStart
         ) {
             if (isCurrent) {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Playing",
                     tint = MaterialTheme.colorScheme.primary,
@@ -678,7 +680,7 @@ fun SongListItem(
                     contentScale = ContentScale.Crop
                 )
             } else {
-                Icon(
+                ThemedIcon(
                     imageVector = Icons.Default.Album,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

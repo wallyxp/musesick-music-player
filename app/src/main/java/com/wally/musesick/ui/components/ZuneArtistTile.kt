@@ -35,8 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.wally.musesick.ui.theme.GoogleSansFontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -155,7 +155,7 @@ fun ZuneArtistTile(
                 if (!artist.subtitle.isNullOrEmpty()) {
                     Text(
                         text = artist.subtitle.uppercase(),
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = GoogleSansFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         letterSpacing = 1.2.sp,
@@ -168,7 +168,7 @@ fun ZuneArtistTile(
 
                 Text(
                     text = artist.name,
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = GoogleSansFontFamily,
                     fontWeight = FontWeight.Black,
                     fontSize = if (tileSize == ZuneTileSize.WIDE) 22.sp else 17.sp,
                     letterSpacing = 0.5.sp,

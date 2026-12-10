@@ -4,6 +4,8 @@ import com.wally.musesick.model.Album
 import com.wally.musesick.model.Artist
 import com.wally.musesick.model.ArtistDetailData
 import com.wally.musesick.model.AudioFormat
+import com.wally.musesick.model.Playlist
+import com.wally.musesick.model.SearchFilter
 import com.wally.musesick.model.SearchResult
 import com.wally.musesick.model.Track
 import com.wally.musesick.model.YouTubePlaylistData
@@ -17,6 +19,7 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.Normalizer
 
 data class YtAccountInfo(
     val name: String,
@@ -31,6 +34,20 @@ data class AudioStreamInfo(
     val bitrate: Long,
     val durationMs: Long,
     val contentLength: Long
+)
+
+data class VideoMatchResult(
+    val videoId: String,
+    val title: String,
+    val durationMs: Long,
+    val thumbnailUrl: String?
+)
+
+data class VideoBestPartInfo(
+    val startMs: Long,
+    val endMs: Long,
+    val label: String,
+    val isFromHeatmap: Boolean
 )
 
 class YouTubeRepository {
@@ -59,6 +76,82 @@ class YouTubeRepository {
             e.printStackTrace()
             SearchResult()
         }
+    }
+
+    suspend fun searchFiltered(query: String, filter: SearchFilter): SearchResult = withContext(Dispatchers.IO) {
+        if (filter == SearchFilter.ALL) return@withContext searchAll(query)
+        val filterParam = when (filter) {
+            SearchFilter.SONGS -> "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
+            SearchFilter.ARTISTS -> "EgWKAQIgAWoMEAMQBBAJEAoQBRAV"
+            SearchFilter.ALBUMS -> "EgWKAQIYAWoMEAMQBBAJEAoQBRAV"
+            SearchFilter.PLAYLISTS -> "EgWKAQIoAWoMEAMQBBAJEAoQBRAV"
+            SearchFilter.ALL -> return@withContext searchAll(query)
+        }
+        try {
+            val jsonString = executeInnerTubeRequest(
+                "https://music.youtube.com/youtubei/v1/search",
+                JSONObject().apply {
+                    put("context", createClientContext())
+                    put("query", query)
+                    put("params", filterParam)
+                }
+            ) ?: return@withContext SearchResult()
+            parseCategorizedSearch(jsonString)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            SearchResult()
+        }
+    }
+
+    suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val suggestions = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        try {
+            val responseText = executeInnerTubeRequest(
+                "https://music.youtube.com/youtubei/v1/music/get_search_suggestions",
+                JSONObject().apply {
+                    put("context", createClientContext())
+                    put("input", trimmed)
+                }
+            ) ?: return@withContext emptyList()
+
+            val root = JSONObject(responseText)
+            fun walk(obj: Any?) {
+                when (obj) {
+                    is JSONObject -> {
+                        if (obj.has("searchSuggestionRenderer")) {
+                            val renderer = obj.optJSONObject("searchSuggestionRenderer")
+                            val runs = renderer?.optJSONObject("suggestion")?.optJSONArray("runs")
+                            if (runs != null) {
+                                val text = buildString {
+                                    for (i in 0 until runs.length()) {
+                                        append(runs.optJSONObject(i)?.optString("text", "") ?: "")
+                                    }
+                                }.trim()
+                                if (text.isNotBlank() && seen.add(text.lowercase())) {
+                                    suggestions.add(text)
+                                }
+                            }
+                        }
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            walk(obj.get(keys.next()))
+                        }
+                    }
+                    is JSONArray -> {
+                        for (i in 0 until obj.length()) {
+                            walk(obj.get(i))
+                        }
+                    }
+                }
+            }
+            walk(root)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        suggestions.take(8)
     }
 
     suspend fun searchTracks(query: String): List<Track> = withContext(Dispatchers.IO) {
@@ -303,7 +396,7 @@ class YouTubeRepository {
 
     suspend fun fetchGenrePopularSongs(artists: List<Artist>, maxTracks: Int = 25): List<Track> = withContext(Dispatchers.IO) {
         val result = mutableListOf<Track>()
-        val genres = artists.mapNotNull { it.subtitle?.takeIf { sub -> sub != "Artist" && sub.isNotBlank() } }
+        val genres = artists.mapNotNull { ITunesGenreRepository.sanitizeGenreLabel(it.subtitle) }
             .distinct()
         val queries = if (genres.isNotEmpty()) genres else listOf("Popular Hits", "Rock", "Pop")
         for (genre in queries) {
@@ -908,10 +1001,12 @@ class YouTubeRepository {
         val songs = mutableListOf<Track>()
         val artists = mutableListOf<Artist>()
         val albums = mutableListOf<Album>()
+        val playlists = mutableListOf<Playlist>()
 
         val seenSongIds = mutableSetOf<String>()
         val seenArtistNames = mutableSetOf<String>()
         val seenAlbumTitles = mutableSetOf<String>()
+        val seenPlaylistIds = mutableSetOf<String>()
 
         try {
             val root = JSONObject(jsonString)
@@ -921,13 +1016,13 @@ class YouTubeRepository {
                     is JSONObject -> {
                         if (obj.has("musicResponsiveListItemRenderer")) {
                             val item = obj.getJSONObject("musicResponsiveListItemRenderer")
-                            parseListItem(item, songs, artists, albums, seenSongIds, seenArtistNames, seenAlbumTitles)
+                            parseListItem(item, songs, artists, albums, playlists, seenSongIds, seenArtistNames, seenAlbumTitles, seenPlaylistIds)
                         } else if (obj.has("musicCardShelfRenderer")) {
                             val card = obj.getJSONObject("musicCardShelfRenderer")
-                            parseCardShelf(card, artists, albums, seenArtistNames, seenAlbumTitles)
+                            parseCardShelf(card, artists, albums, playlists, seenArtistNames, seenAlbumTitles, seenPlaylistIds)
                         } else if (obj.has("musicTwoRowItemRenderer")) {
                             val item = obj.getJSONObject("musicTwoRowItemRenderer")
-                            parseTwoRowItem(item, artists, albums, seenArtistNames, seenAlbumTitles)
+                            parseTwoRowItem(item, artists, albums, playlists, seenArtistNames, seenAlbumTitles, seenPlaylistIds)
                         }
                         val keys = obj.keys()
                         while (keys.hasNext()) {
@@ -947,7 +1042,7 @@ class YouTubeRepository {
             e.printStackTrace()
         }
 
-        return SearchResult(songs = songs, artists = artists, albums = albums)
+        return SearchResult(songs = songs, artists = artists, albums = albums, playlists = playlists)
     }
 
     private fun parseListItem(
@@ -955,9 +1050,11 @@ class YouTubeRepository {
         songs: MutableList<Track>,
         artists: MutableList<Artist>,
         albums: MutableList<Album>,
+        playlists: MutableList<Playlist>,
         seenSongIds: MutableSet<String>,
         seenArtistNames: MutableSet<String>,
-        seenAlbumTitles: MutableSet<String>
+        seenAlbumTitles: MutableSet<String>,
+        seenPlaylistIds: MutableSet<String>
     ) {
         try {
             val flexCols = item.optJSONArray("flexColumns") ?: return
@@ -991,18 +1088,19 @@ class YouTubeRepository {
                 }
             }
 
-            // Column 1: Subtitle (Artist / Album / Type info)
-            if (flexCols.length() > 1) {
-                val col1 = flexCols.getJSONObject(1).optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                val runs1 = col1?.optJSONObject("text")?.optJSONArray("runs")
-                if (runs1 != null) {
-                    val sb = StringBuilder()
-                    for (i in 0 until runs1.length()) {
-                        sb.append(runs1.getJSONObject(i).optString("text", ""))
-                    }
-                    subtitle = sb.toString().trim()
+            // Columns 1..N: Subtitle (Type / Artist / Album / Duration)
+            val subParts = mutableListOf<String>()
+            for (c in 1 until flexCols.length()) {
+                val col = flexCols.optJSONObject(c)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                val runs = col?.optJSONObject("text")?.optJSONArray("runs") ?: continue
+                val sb = StringBuilder()
+                for (i in 0 until runs.length()) {
+                    sb.append(runs.getJSONObject(i).optString("text", ""))
                 }
+                val part = sb.toString().trim()
+                if (part.isNotEmpty()) subParts.add(part)
             }
+            subtitle = subParts.joinToString(" • ")
 
             // Item-level videoId
             if (videoId.isEmpty() && item.has("playlistItemData")) {
@@ -1074,15 +1172,31 @@ class YouTubeRepository {
                         )
                     )
                 }
+            } else if (pageType == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId?.startsWith("VL") == true || subLower.startsWith("playlist") || subLower.contains("• playlist")) {
+                val plId = browseId ?: return
+                if (seenPlaylistIds.add(plId)) {
+                    playlists.add(
+                        Playlist(
+                            id = plId,
+                            title = title.trim(),
+                            imageUri = thumbUrl
+                        )
+                    )
+                }
             } else if (videoId.isNotEmpty()) {
                 if (!seenSongIds.contains(videoId)) {
                     seenSongIds.add(videoId)
+                    val (songArtist, songDurationMs) = extractSongMetadataFromColumns(
+                        flexCols = flexCols,
+                        fixedCols = item.optJSONArray("fixedColumns"),
+                        defaultArtist = "YouTube Music"
+                    )
                     songs.add(
                         Track(
                             id = videoId,
                             title = title,
-                            artist = subtitle.ifEmpty { "YouTube Music" },
-                            durationMs = 0L,
+                            artist = songArtist,
+                            durationMs = songDurationMs,
                             thumbnailUrl = toLowResThumbnailUrl(thumbUrl),
                             isLocal = false,
                             audioFormat = AudioFormat.YOUTUBE,
@@ -1206,32 +1320,27 @@ class YouTubeRepository {
             }
             if (title.isEmpty() || vId.isEmpty()) return null
 
-            var artist = defaultArtist
-            var durationMs = 0L
-
-            if (flexCols.length() > 1) {
-                val col1 = flexCols.getJSONObject(1).optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-                val runs1 = col1?.optJSONObject("text")?.optJSONArray("runs")
-                if (runs1 != null && runs1.length() > 0) {
-                    val sb = StringBuilder()
-                    for (i in 0 until runs1.length()) {
-                        val text = runs1.getJSONObject(i).optString("text", "")
-                        sb.append(text)
-                        if (text.contains(":") && durationMs == 0L) {
-                            durationMs = parseDurationMs(text)
-                        }
-                    }
-                    val sText = sb.toString().trim()
-                    val sLower = sText.lowercase()
-                    // Filter out videos and episodes completely
-                    if (sLower.contains("video") || sLower.contains("episode") || sLower.contains("podcast")) {
-                        return null
-                    }
-                    if (sText.isNotEmpty() && !sText.startsWith("Song") && !sText.startsWith("Video")) {
-                        artist = sText
-                    }
+            for (c in 1 until flexCols.length()) {
+                val col = flexCols.optJSONObject(c)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                val runs = col?.optJSONObject("text")?.optJSONArray("runs") ?: continue
+                val sb = StringBuilder()
+                for (i in 0 until runs.length()) {
+                    sb.append(runs.getJSONObject(i).optString("text", ""))
+                }
+                val colLower = sb.toString().trim().lowercase()
+                // Filter out videos and episodes completely
+                if (colLower.startsWith("video") || colLower.contains("video •") || colLower.contains("• video") ||
+                    colLower.contains("episode") || colLower.contains("podcast")
+                ) {
+                    return null
                 }
             }
+
+            val (artist, durationMs) = extractSongMetadataFromColumns(
+                flexCols = flexCols,
+                fixedCols = item.optJSONArray("fixedColumns"),
+                defaultArtist = defaultArtist
+            )
 
             val thumbs = item.optJSONObject("thumbnail")?.optJSONObject("musicThumbnailRenderer")
                 ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
@@ -1276,11 +1385,17 @@ class YouTubeRepository {
                 ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
             val thumb = thumbs?.optJSONObject(thumbs.length() - 1)?.optString("url")
 
+            val (parsedArtist, parsedDurationMs) = extractSongMetadataFromRunsList(
+                runArrays = if (subRuns != null) listOf(subRuns) else emptyList(),
+                rawSubtitles = if (subtitle.isNotEmpty()) listOf(subtitle) else emptyList(),
+                defaultArtist = defaultArtist
+            )
+
             return Track(
                 id = vId,
                 title = title,
-                artist = if (subtitle.isNotEmpty()) subtitle else defaultArtist,
-                durationMs = 0L,
+                artist = parsedArtist,
+                durationMs = parsedDurationMs,
                 thumbnailUrl = upgradeThumbnailUrl(thumb),
                 isLocal = false,
                 audioFormat = AudioFormat.YOUTUBE,
@@ -1288,25 +1403,6 @@ class YouTubeRepository {
             )
         } catch (e: Exception) {
             return null
-        }
-    }
-
-    private fun parseDurationMs(text: String): Long {
-        val clean = text.trim()
-        val parts = clean.split(":")
-        return when (parts.size) {
-            2 -> {
-                val m = parts[0].toLongOrNull() ?: return 0L
-                val s = parts[1].toLongOrNull() ?: return 0L
-                (m * 60 + s) * 1000L
-            }
-            3 -> {
-                val h = parts[0].toLongOrNull() ?: return 0L
-                val m = parts[1].toLongOrNull() ?: return 0L
-                val s = parts[2].toLongOrNull() ?: return 0L
-                (h * 3600 + m * 60 + s) * 1000L
-            }
-            else -> 0L
         }
     }
 
@@ -1329,12 +1425,18 @@ class YouTubeRepository {
                                     vId = item.getJSONObject("playlistItemData").optString("videoId", "")
                                 }
                                 if (title.isNotEmpty() && vId.isNotEmpty()) {
+                                    val albumFallbackArtist = album.artist.takeUnless { isMetadataNoiseSegment(it) } ?: "Artist"
+                                    val (trackArtist, trackDurationMs) = extractSongMetadataFromColumns(
+                                        flexCols = flexCols,
+                                        fixedCols = item.optJSONArray("fixedColumns"),
+                                        defaultArtist = albumFallbackArtist
+                                    )
                                     tracks.add(
                                         Track(
                                             id = vId,
                                             title = title,
-                                            artist = album.artist,
-                                            durationMs = 0L,
+                                            artist = trackArtist,
+                                            durationMs = trackDurationMs,
                                             thumbnailUrl = album.thumbnailUrl,
                                             isLocal = false,
                                             audioFormat = AudioFormat.YOUTUBE
@@ -1978,9 +2080,19 @@ class YouTubeRepository {
             return@withContext rawId
         }
         try {
-            val query = "${track.title} ${track.artist}".trim()
-            val found = searchTracks(query).firstOrNull()
-            found?.id?.takeIf { it.isNotBlank() }
+            val cleanTitle = cleanTrackQueryPart(track.title)
+            val cleanArtist = cleanArtistQueryPart(track.artist)
+            val query = "$cleanTitle $cleanArtist".trim()
+            val results = searchTracks(query)
+            val verified = results.firstOrNull { candidate ->
+                isVerifiedTrackMatch(
+                    candidateTitle = candidate.title,
+                    candidateArtist = candidate.artist,
+                    expectedTitle = track.title,
+                    expectedArtist = track.artist
+                )
+            }
+            verified?.id?.takeIf { it.isNotBlank() }
         } catch (_: Exception) {
             null
         }
@@ -1992,8 +2104,18 @@ class YouTubeRepository {
             return@withContext track
         }
         try {
-            val query = "${track.title} ${track.artist}".trim()
-            val found = searchTracks(query).firstOrNull()
+            val cleanTitle = cleanTrackQueryPart(track.title)
+            val cleanArtist = cleanArtistQueryPart(track.artist)
+            val query = "$cleanTitle $cleanArtist".trim()
+            val results = searchTracks(query)
+            val found = results.firstOrNull { candidate ->
+                isVerifiedTrackMatch(
+                    candidateTitle = candidate.title,
+                    candidateArtist = candidate.artist,
+                    expectedTitle = track.title,
+                    expectedArtist = track.artist
+                )
+            }
             if (found != null && found.id.isNotBlank()) {
                 track.copy(
                     id = found.id,
@@ -2460,12 +2582,482 @@ class YouTubeRepository {
         null
     }
 
+    /**
+     * Resolves an authentic YouTube music video (not static topic cover art) for a given song.
+     * Strictly requires BOTH the song title AND artist/channel name to match.
+     */
+    suspend fun searchMusicVideo(title: String, artist: String): VideoMatchResult? = withContext(Dispatchers.IO) {
+        val cleanTitle = cleanTrackQueryPart(title)
+        val cleanArtist = cleanArtistQueryPart(artist)
+        if (cleanTitle.isBlank()) return@withContext null
+
+        val queries = listOfNotNull(
+            if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist official music video" else "$cleanTitle official music video",
+            if (cleanArtist.isNotBlank()) "\"$cleanTitle\" \"$cleanArtist\" official video" else null,
+            if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist visualizer" else null
+        ).distinct()
+
+        val candidates = mutableListOf<Pair<Int, VideoMatchResult>>()
+        val seenIds = mutableSetOf<String>()
+
+        for (query in queries) {
+            try {
+                val jsonString = executeInnerTubeRequest(
+                    "https://www.youtube.com/youtubei/v1/search",
+                    JSONObject().apply {
+                        put("context", createWebContext())
+                        put("query", query)
+                    }
+                ) ?: continue
+
+                val root = JSONObject(jsonString)
+
+                fun walkVideos(node: Any?) {
+                    when (node) {
+                        is JSONObject -> {
+                            val renderer = node.optJSONObject("videoRenderer")
+                            if (renderer != null) {
+                                val vId = renderer.optString("videoId", "").trim()
+                                if (vId.length == 11 && seenIds.add(vId)) {
+                                    val vTitle = extractRunsText(renderer.optJSONObject("title"))
+                                    val channelName = extractRunsText(renderer.optJSONObject("ownerText"))
+                                        .ifBlank { extractRunsText(renderer.optJSONObject("longBylineText")) }
+                                        .ifBlank { extractRunsText(renderer.optJSONObject("shortBylineText")) }
+                                    val lengthText = renderer.optJSONObject("lengthText")?.optString("simpleText", "")
+                                        ?: extractRunsText(renderer.optJSONObject("lengthText"))
+                                    val durationMs = parseDurationMs(lengthText)
+                                    val thumbs = renderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                                    val thumb = thumbs?.optJSONObject(thumbs.length() - 1)?.optString("url")
+
+                                    if (vTitle.isNotBlank() && (durationMs == 0L || durationMs in 45_000L..660_000L)) {
+                                        val verifiedScore = scoreVerifiedVideoMatch(
+                                            candidateTitle = vTitle,
+                                            candidateChannel = channelName,
+                                            expectedTitle = title,
+                                            expectedArtist = artist
+                                        )
+                                        if (verifiedScore != null) {
+                                            candidates.add(
+                                                verifiedScore to VideoMatchResult(
+                                                    videoId = vId,
+                                                    title = vTitle,
+                                                    durationMs = durationMs,
+                                                    thumbnailUrl = upgradeThumbnailUrl(thumb)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val keys = node.keys()
+                            while (keys.hasNext()) {
+                                walkVideos(node.opt(keys.next()))
+                            }
+                        }
+                        is JSONArray -> {
+                            for (i in 0 until node.length()) {
+                                walkVideos(node.opt(i))
+                            }
+                        }
+                    }
+                }
+                walkVideos(root)
+
+                val strongMatch = candidates.maxByOrNull { it.first }
+                if (strongMatch != null && strongMatch.first >= 50) {
+                    return@withContext strongMatch.second
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("YouTubeRepository", "searchMusicVideo failed for $query: ${e.message}")
+            }
+        }
+        candidates.maxByOrNull { it.first }?.second
+    }
+
+    /**
+     * Fetches the "Best Part" timestamp window for a YouTube video using YouTube's
+     * Most Replayed heatmap markers, chapters, or musical chorus structure fallback.
+     */
+    suspend fun fetchVideoBestPart(videoId: String, knownDurationMs: Long = 0L): VideoBestPartInfo = withContext(Dispatchers.IO) {
+        val clipDurationMs = 30_000L
+        data class HeatPoint(val startMs: Long, val durationMs: Long, val intensity: Double)
+        val heatPoints = mutableListOf<HeatPoint>()
+        val chapterCandidates = mutableListOf<Pair<Long, String>>()
+        var detectedDurationMs = knownDurationMs
+
+        try {
+            val jsonStr = executeInnerTubeRequest(
+                "https://www.youtube.com/youtubei/v1/next",
+                JSONObject().apply {
+                    put("context", createWebContext())
+                    put("videoId", videoId)
+                }
+            )
+            if (!jsonStr.isNullOrBlank()) {
+                val root = JSONObject(jsonStr)
+                fun scanNext(node: Any?) {
+                    when (node) {
+                        is JSONObject -> {
+                            if (detectedDurationMs <= 0L && node.has("lengthSeconds")) {
+                                val sec = node.optString("lengthSeconds").toLongOrNull() ?: node.optLong("lengthSeconds", 0L)
+                                if (sec > 0L) detectedDurationMs = sec * 1000L
+                            }
+                            if (node.has("heatMarkerRenderer")) {
+                                val hm = node.optJSONObject("heatMarkerRenderer")
+                                val start = hm?.optLong("timeRangeStartMillis", -1L) ?: -1L
+                                val dur = hm?.optLong("markerDurationMillis", 0L) ?: 0L
+                                val intensity = hm?.optDouble("heatMarkerIntensityScoreNormalized", 0.0) ?: 0.0
+                                if (start >= 0L) {
+                                    heatPoints.add(HeatPoint(start, dur, intensity))
+                                }
+                            }
+                            if (node.has("markersList")) {
+                                val markersArr = node.optJSONObject("markersList")?.optJSONArray("markers")
+                                if (markersArr != null) {
+                                    for (i in 0 until markersArr.length()) {
+                                        val m = markersArr.optJSONObject(i) ?: continue
+                                        if (m.has("intensityScoreNormalized")) {
+                                            val start = m.optString("startMillis").toLongOrNull()
+                                                ?: m.optLong("startMillis", -1L)
+                                            val dur = m.optString("durationMillis").toLongOrNull()
+                                                ?: m.optLong("durationMillis", 0L)
+                                            val intensity = m.optDouble("intensityScoreNormalized", 0.0)
+                                            if (start >= 0L) {
+                                                heatPoints.add(HeatPoint(start, dur, intensity))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (node.has("chapterRenderer")) {
+                                val ch = node.optJSONObject("chapterRenderer")
+                                val chStart = ch?.optLong("timeRangeStartMillis", -1L) ?: -1L
+                                val chTitle = extractRunsText(ch?.optJSONObject("title")).ifBlank {
+                                    ch?.optJSONObject("title")?.optString("simpleText", "").orEmpty()
+                                }
+                                if (chStart >= 0L && chTitle.isNotBlank()) {
+                                    chapterCandidates.add(chStart to chTitle.lowercase())
+                                }
+                            }
+                            val keys = node.keys()
+                            while (keys.hasNext()) {
+                                scanNext(node.opt(keys.next()))
+                            }
+                        }
+                        is JSONArray -> {
+                            for (i in 0 until node.length()) {
+                                scanNext(node.opt(i))
+                            }
+                        }
+                    }
+                }
+                scanNext(root)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("YouTubeRepository", "fetchVideoBestPart failed for $videoId: ${e.message}")
+        }
+
+        if (detectedDurationMs <= 0L && heatPoints.isNotEmpty()) {
+            val last = heatPoints.maxByOrNull { it.startMs }
+            if (last != null) {
+                detectedDurationMs = last.startMs + last.durationMs
+            }
+        }
+
+        // Priority 1: YouTube Most Replayed peak (ignoring intro opening spike < 15s and outro tail)
+        if (heatPoints.size >= 4) {
+            val minStart = if (detectedDurationMs in 1L..55_000L) 4_000L else 15_000L
+            val maxStart = if (detectedDurationMs > 45_000L) detectedDurationMs - 22_000L else Long.MAX_VALUE
+            val validWindow = heatPoints.filter { it.startMs in minStart..maxStart }
+            val peak = (validWindow.ifEmpty { heatPoints }).maxByOrNull { it.intensity }
+            if (peak != null && peak.intensity > 0.15) {
+                val startMs = (peak.startMs - 1_500L).coerceAtLeast(0L)
+                val endMs = if (detectedDurationMs > startMs + 10_000L) {
+                    minOf(detectedDurationMs, startMs + clipDurationMs)
+                } else {
+                    startMs + clipDurationMs
+                }
+                return@withContext VideoBestPartInfo(
+                    startMs = startMs,
+                    endMs = endMs,
+                    label = "Most Replayed · ${formatTimestampLabel(startMs)}",
+                    isFromHeatmap = true
+                )
+            }
+        }
+
+        // Priority 2: Chapter titles explicitly marking chorus / drop / hook / climax
+        val matchingChapter = chapterCandidates.firstOrNull { (_, chTitle) ->
+            chTitle.contains("chorus") || chTitle.contains("drop") || chTitle.contains("hook") ||
+                chTitle.contains("climax") || chTitle.contains("best") || chTitle.contains("bridge")
+        }
+        if (matchingChapter != null) {
+            val startMs = matchingChapter.first
+            val endMs = if (detectedDurationMs > startMs + 10_000L) {
+                minOf(detectedDurationMs, startMs + clipDurationMs)
+            } else {
+                startMs + clipDurationMs
+            }
+            return@withContext VideoBestPartInfo(
+                startMs = startMs,
+                endMs = endMs,
+                label = "Best Part · ${formatTimestampLabel(startMs)}",
+                isFromHeatmap = false
+            )
+        }
+
+        // Priority 3: Musical chorus heuristic (~30% into track)
+        val effectiveDuration = if (detectedDurationMs > 0L) detectedDurationMs else 195_000L
+        val heuristicStart = when {
+            effectiveDuration >= 90_000L -> (effectiveDuration * 0.30).toLong().coerceIn(32_000L, 78_000L)
+            effectiveDuration >= 40_000L -> (effectiveDuration * 0.25).toLong()
+            else -> 0L
+        }
+        val heuristicEnd = minOf(effectiveDuration, heuristicStart + clipDurationMs)
+            .coerceAtLeast(heuristicStart + 15_000L)
+
+        VideoBestPartInfo(
+            startMs = heuristicStart,
+            endMs = heuristicEnd,
+            label = "Best Part · ${formatTimestampLabel(heuristicStart)}",
+            isFromHeatmap = false
+        )
+    }
+
+    /**
+     * Extracts a progressive MP4 video+audio stream for full-screen Reels playback.
+     * Prefers 720p progressive (itag 22), then 360p progressive (itag 18).
+     */
+    suspend fun extractVideoStreamUrl(videoId: String): AudioStreamInfo? = withContext(Dispatchers.IO) {
+        val clientConfigs = listOf(
+            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidContext("21.26.364")),
+            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidContext("20.10.38")),
+            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidVrContext("1.65.10"))
+        )
+
+        for ((endpoint, clientContext) in clientConfigs) {
+            try {
+                val payload = JSONObject().apply {
+                    put("context", clientContext)
+                    put("videoId", videoId)
+                }
+                val jsonStr = executeInnerTubeRequest(endpoint, payload) ?: continue
+                val json = JSONObject(jsonStr)
+                val status = json.optJSONObject("playabilityStatus")?.optString("status")
+                if (status != "OK") continue
+
+                val streamingData = json.optJSONObject("streamingData") ?: continue
+                val formats = streamingData.optJSONArray("formats") ?: continue
+                var hdFormat: JSONObject? = null
+                var sdFormat: JSONObject? = null
+                var anyVideoFormat: JSONObject? = null
+
+                for (i in 0 until formats.length()) {
+                    val f = formats.optJSONObject(i) ?: continue
+                    val url = f.optString("url", "")
+                    val mime = f.optString("mimeType", "")
+                    val itag = f.optInt("itag", 0)
+                    if (url.isNotEmpty() && mime.startsWith("video/")) {
+                        when (itag) {
+                            22 -> hdFormat = f
+                            18 -> sdFormat = f
+                            else -> if (anyVideoFormat == null) anyVideoFormat = f
+                        }
+                    }
+                }
+                val chosen = hdFormat ?: sdFormat ?: anyVideoFormat
+                if (chosen != null) {
+                    return@withContext AudioStreamInfo(
+                        url = chosen.getString("url"),
+                        itag = chosen.optInt("itag", 18),
+                        mimeType = chosen.optString("mimeType", "video/mp4"),
+                        bitrate = chosen.optLong("bitrate", 500000L),
+                        durationMs = chosen.optLong("approxDurationMs", 0L),
+                        contentLength = chosen.optLong("contentLength", 0L)
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("YouTubeRepository", "extractVideoStreamUrl failed for $videoId: ${e.message}")
+            }
+        }
+        null
+    }
+
+    /**
+     * Fetches fresh new-release tracks tailored to the user's favourite artists and genres.
+     */
+    suspend fun fetchNewSongsFeed(
+        favoriteArtists: List<Artist>,
+        genres: List<String>,
+        page: Int = 0
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<Track>()
+        val seenIds = mutableSetOf<String>()
+        val seenKeys = mutableSetOf<String>()
+
+        fun addUnique(tracks: List<Track>) {
+            for (t in tracks) {
+                val cleanedArtist = cleanArtistQueryPart(t.artist).ifBlank { t.artist }
+                val key = "${cleanTrackQueryPart(t.title).lowercase()}|${cleanedArtist.lowercase()}"
+                if (t.id.isNotBlank() && isAudioOnlyTitle(t.title) && seenIds.add(t.id) && seenKeys.add(key)) {
+                    result.add(if (cleanedArtist != t.artist) t.copy(artist = cleanedArtist) else t)
+                }
+            }
+        }
+
+        if (favoriteArtists.isNotEmpty()) {
+            val offset = (page * 3) % favoriteArtists.size
+            val slice = (0 until minOf(3, favoriteArtists.size)).map { idx ->
+                favoriteArtists[(offset + idx) % favoriteArtists.size]
+            }
+            val artistReleases = fetchRecentReleasesForArtists(slice, maxTracks = 12).filter { track ->
+                slice.any { fav ->
+                    isVerifiedTrackMatch(
+                        candidateTitle = track.title,
+                        candidateArtist = track.artist,
+                        expectedTitle = track.title,
+                        expectedArtist = fav.name
+                    )
+                }
+            }
+            addUnique(artistReleases)
+        }
+
+        val cleanGenres = genres.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val discoveryQueries = buildList {
+            if (cleanGenres.isNotEmpty()) {
+                val g = cleanGenres[page % cleanGenres.size]
+                val variant = (page / cleanGenres.size) % 4
+                when (variant) {
+                    0 -> add("new $g songs 2026")
+                    1 -> add("latest $g releases")
+                    2 -> add("new $g singles")
+                    else -> add("best new $g tracks")
+                }
+            } else if (favoriteArtists.isNotEmpty()) {
+                val fav = favoriteArtists[page % favoriteArtists.size]
+                add("${fav.name} new songs")
+                add("${fav.name} latest releases")
+            } else {
+                addAll(
+                    listOf(
+                        "new music releases 2026",
+                        "new music friday hits",
+                        "trending new songs 2026",
+                        "latest hit singles"
+                    )
+                )
+            }
+        }
+        val query = discoveryQueries[page % discoveryQueries.size]
+        addUnique(searchAll(query).songs)
+        result
+    }
+
+    /**
+     * Fetches suggested albums strictly tailored to the user's favourite artists and genres.
+     */
+    suspend fun fetchSuggestedAlbums(
+        favoriteArtists: List<Artist>,
+        genres: List<String>,
+        page: Int = 0
+    ): List<Album> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<Album>()
+        val seenIds = mutableSetOf<String>()
+        val seenKeys = mutableSetOf<String>()
+
+        fun addAlbums(albums: List<Album>, fallbackArtist: String? = null) {
+            for (album in albums) {
+                val bId = album.browseId?.trim()
+                if (bId.isNullOrBlank()) continue
+                val rawArtist = album.artist.takeIf { it.isNotBlank() && !it.equals("Artist", ignoreCase = true) }
+                    ?: fallbackArtist.orEmpty()
+                val cleanedArtist = cleanArtistQueryPart(rawArtist).ifBlank { rawArtist }
+                val sig = "${cleanTrackQueryPart(album.title).lowercase()}|${cleanedArtist.lowercase()}"
+                if (album.title.isNotBlank() && seenIds.add(bId) && seenKeys.add(sig)) {
+                    result.add(
+                        album.copy(
+                            artist = cleanedArtist.ifBlank { album.artist },
+                            thumbnailUrl = upgradeThumbnailUrl(album.thumbnailUrl) ?: album.thumbnailUrl
+                        )
+                    )
+                }
+            }
+        }
+
+        if (favoriteArtists.isNotEmpty()) {
+            val offset = (page * 2) % favoriteArtists.size
+            val slice = (0 until minOf(2, favoriteArtists.size)).map { idx ->
+                favoriteArtists[(offset + idx) % favoriteArtists.size]
+            }
+            for (artist in slice) {
+                try {
+                    val details = getArtistDetails(artist)
+                    addAlbums(details.albums, fallbackArtist = artist.name)
+                } catch (_: Exception) {
+                }
+                if (result.size < 12) {
+                    try {
+                        addAlbums(
+                            searchFiltered("${artist.name} album", SearchFilter.ALBUMS).albums,
+                            fallbackArtist = artist.name
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        val cleanGenres = genres.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanGenres.isNotEmpty()) {
+            val genre = cleanGenres[page % cleanGenres.size]
+            val variant = (page / cleanGenres.size) % 3
+            val q = when (variant) {
+                0 -> "best $genre albums"
+                1 -> "$genre top albums"
+                else -> "new $genre albums"
+            }
+            try {
+                addAlbums(searchFiltered(q, SearchFilter.ALBUMS).albums)
+            } catch (_: Exception) {
+            }
+        } else if (favoriteArtists.isEmpty()) {
+            try {
+                addAlbums(searchFiltered("popular albums 2026", SearchFilter.ALBUMS).albums)
+            } catch (_: Exception) {
+            }
+        }
+
+        result.shuffled()
+    }
+
+    private fun extractRunsText(obj: JSONObject?): String {
+        if (obj == null) return ""
+        val simple = obj.optString("simpleText", "")
+        if (simple.isNotEmpty()) return simple
+        val runs = obj.optJSONArray("runs") ?: return ""
+        return buildString {
+            for (i in 0 until runs.length()) {
+                append(runs.optJSONObject(i)?.optString("text", "").orEmpty())
+            }
+        }.trim()
+    }
+
+    private fun formatTimestampLabel(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        return "$mins:${secs.toString().padStart(2, '0')}"
+    }
+
     private fun parseCardShelf(
         card: JSONObject,
         artists: MutableList<Artist>,
         albums: MutableList<Album>,
+        playlists: MutableList<Playlist>,
         seenArtistNames: MutableSet<String>,
-        seenAlbumTitles: MutableSet<String>
+        seenAlbumTitles: MutableSet<String>,
+        seenPlaylistIds: MutableSet<String>
     ) {
         try {
             val titleRuns = card.optJSONObject("title")?.optJSONArray("runs") ?: return
@@ -2532,6 +3124,18 @@ class YouTubeRepository {
                         )
                     )
                 }
+            } else if (pageType == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId?.startsWith("VL") == true || subLower.contains("playlist")) {
+                val plId = browseId ?: return
+                if (seenPlaylistIds.add(plId)) {
+                    playlists.add(
+                        0,
+                        Playlist(
+                            id = plId,
+                            title = title,
+                            imageUri = thumbUrl
+                        )
+                    )
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -2542,8 +3146,10 @@ class YouTubeRepository {
         item: JSONObject,
         artists: MutableList<Artist>,
         albums: MutableList<Album>,
+        playlists: MutableList<Playlist>,
         seenArtistNames: MutableSet<String>,
-        seenAlbumTitles: MutableSet<String>
+        seenAlbumTitles: MutableSet<String>,
+        seenPlaylistIds: MutableSet<String>
     ) {
         try {
             val titleRuns = item.optJSONObject("title")?.optJSONArray("runs") ?: return
@@ -2610,6 +3216,17 @@ class YouTubeRepository {
                         )
                     )
                 }
+            } else if (pageType == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId?.startsWith("VL") == true || subLower.contains("playlist")) {
+                val plId = browseId ?: return
+                if (seenPlaylistIds.add(plId)) {
+                    playlists.add(
+                        Playlist(
+                            id = plId,
+                            title = title,
+                            imageUri = thumbUrl
+                        )
+                    )
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -2617,8 +3234,7 @@ class YouTubeRepository {
     }
 
     private fun extractArtistFromSubtitle(subtitle: String): String {
-        val parts = subtitle.split("•")
-        return if (parts.size > 1) parts[1].trim() else "Artist"
+        return cleanArtistQueryPart(subtitle).ifBlank { "Artist" }
     }
 
     private fun extractYearFromSubtitle(subtitle: String): String? {
@@ -2676,6 +3292,26 @@ class YouTubeRepository {
             return null
         }
 
+        fun toCompactThumbnailUrl(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            var result = url
+            if (result.contains("googleusercontent.com") || result.contains("ggpht.com")) {
+                result = result.replace(Regex("=w\\d+-h\\d+[^\"\\s]*"), "=w240-h240-p-l90-rj")
+                result = result.replace(Regex("=s\\d+[^\"\\s]*"), "=s240-c")
+                if (!result.contains("=w") && !result.contains("=s")) {
+                    result = "$result=w240-h240-p-l90-rj"
+                }
+            } else if (result.contains("i.ytimg.com") || result.contains("img.youtube.com")) {
+                result = result
+                    .replace("maxresdefault.jpg", "mqdefault.jpg")
+                    .replace("sddefault.jpg", "mqdefault.jpg")
+                    .replace("hqdefault.jpg", "mqdefault.jpg")
+            } else if (result.contains("mzstatic.com")) {
+                result = result.replace(Regex("""/\d+x\d+bb\.[a-zA-Z0-9]+$"""), "/200x200bb.jpg")
+            }
+            return result
+        }
+
         fun toLowResThumbnailUrl(url: String?): String? {
             if (url.isNullOrBlank()) return null
             var result = url
@@ -2720,6 +3356,409 @@ class YouTubeRepository {
 
         fun upgradeThumbnailUrl(url: String?): String? {
             return toHighResThumbnailUrl(url)
+        }
+
+        private val TITLE_NOISE_REGEX = Regex(
+            """\s*[\(\[](?:feat\.?|ft\.?|featuring|with\b|official.*?|lyric.*?|audio|video|visualizer|remaster.*?|explicit|clean|deluxe.*?|single|ep|version)[\)\]]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TRAILING_FEAT_REGEX = Regex(
+            """\s+(?:feat\.?|ft\.?|featuring)\s+.+$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val DURATION_REGEX = Regex("""^\d+(?::\d+)+$""")
+        private val YEAR_REGEX = Regex("""^(?:19|20)\d{2}$""")
+        private val ARTIST_META_NOISE = setOf(
+            "song", "video", "music video", "album", "single", "ep", "playlist", "lyrics", "track", "unknown"
+        )
+        private val ARTIST_COUNT_REGEX = Regex(""".*(?:views|plays|listeners|monthly|subscribers).*""", RegexOption.IGNORE_CASE)
+        private val DISALLOWED_VIDEO_KEYWORDS = listOf(
+            "#shorts", "reaction", "karaoke", "instrumental", "guitar cover", "drum cover",
+            "piano cover", "vocal cover", "bass cover", "cover by", "tutorial", "lesson",
+            "8d audio", "nightcore", "slowed", "reverb", "sped up", "chipmunk",
+            "parody", "1 hour", "10 hours", "full album", "teaser", "trailer", "review",
+            "explained", "meaning", "backing track"
+        )
+        private val TITLE_STOPWORDS = setOf("the", "a", "an", "of", "in", "on", "to", "for", "and")
+
+        fun cleanTrackQueryPart(raw: String): String {
+            var s = raw.replace(TITLE_NOISE_REGEX, " ")
+            s = s.replace(TRAILING_FEAT_REGEX, " ")
+            return s.replace(Regex("""\s+"""), " ").trim()
+        }
+
+        fun isMetadataNoiseSegment(raw: String): Boolean {
+            val l = raw.trim().lowercase()
+            return l.isEmpty() ||
+                l in ARTIST_META_NOISE ||
+                l == "artist" ||
+                DURATION_REGEX.matches(l) ||
+                YEAR_REGEX.matches(l) ||
+                ARTIST_COUNT_REGEX.matches(l)
+        }
+
+        internal fun parseDurationMs(text: String): Long {
+            val clean = text.trim()
+            val parts = clean.split(":")
+            return when (parts.size) {
+                2 -> {
+                    val m = parts[0].toLongOrNull() ?: return 0L
+                    val s = parts[1].toLongOrNull() ?: return 0L
+                    (m * 60 + s) * 1000L
+                }
+                3 -> {
+                    val h = parts[0].toLongOrNull() ?: return 0L
+                    val m = parts[1].toLongOrNull() ?: return 0L
+                    val s = parts[2].toLongOrNull() ?: return 0L
+                    (h * 3600 + m * 60 + s) * 1000L
+                }
+                else -> 0L
+            }
+        }
+
+        internal fun extractSongMetadataFromRunsList(
+            runArrays: List<JSONArray>,
+            rawSubtitles: List<String> = emptyList(),
+            defaultArtist: String = "Unknown Artist"
+        ): Pair<String, Long> {
+            var durationMs = 0L
+            val linkedArtists = mutableListOf<String>()
+            val seenLinked = mutableSetOf<String>()
+
+            for (runs in runArrays) {
+                for (i in 0 until runs.length()) {
+                    val run = runs.optJSONObject(i) ?: continue
+                    val trimmed = run.optString("text", "").trim()
+                    if (trimmed.isEmpty()) continue
+
+                    if (durationMs == 0L && DURATION_REGEX.matches(trimmed)) {
+                        durationMs = parseDurationMs(trimmed)
+                    }
+
+                    val browseEp = run.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                    val browseId = browseEp?.optString("browseId", "") ?: ""
+                    val pageType = browseEp?.optJSONObject("browseEndpointContextSupportedConfigs")
+                        ?.optJSONObject("browseEndpointContextMusicConfig")
+                        ?.optString("pageType", "")
+                        ?: ""
+
+                    if (pageType == "MUSIC_PAGE_TYPE_ARTIST" || browseId.startsWith("UC")) {
+                        val cleaned = trimmed.removeSuffix(" - Topic").trim()
+                        if (!isMetadataNoiseSegment(cleaned) && seenLinked.add(cleaned.lowercase())) {
+                            linkedArtists.add(cleaned)
+                        }
+                    }
+                }
+            }
+
+            if (linkedArtists.isNotEmpty()) {
+                return linkedArtists.joinToString(", ") to durationMs
+            }
+
+            // Reconstruct column text skipping non-artist linked entities (e.g. albums/playlists)
+            for (runs in runArrays) {
+                val sb = StringBuilder()
+                for (i in 0 until runs.length()) {
+                    val run = runs.optJSONObject(i) ?: continue
+                    val browseEp = run.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                    val browseId = browseEp?.optString("browseId", "") ?: ""
+                    val pageType = browseEp?.optJSONObject("browseEndpointContextSupportedConfigs")
+                        ?.optJSONObject("browseEndpointContextMusicConfig")
+                        ?.optString("pageType", "")
+                        ?: ""
+                    val isNonArtistEntity = pageType == "MUSIC_PAGE_TYPE_ALBUM" ||
+                        pageType == "MUSIC_PAGE_TYPE_PLAYLIST" ||
+                        browseId.startsWith("MPRE") ||
+                        browseId.startsWith("VL")
+                    if (isNonArtistEntity) {
+                        sb.append(" • ")
+                    } else {
+                        sb.append(run.optString("text", ""))
+                    }
+                }
+                val colCandidate = extractArtistCandidates(sb.toString()).firstOrNull()
+                if (!colCandidate.isNullOrBlank()) {
+                    return colCandidate to durationMs
+                }
+            }
+
+            for (rawSub in rawSubtitles) {
+                if (durationMs == 0L) {
+                    val durMatch = Regex("""\b(\d+:\d+(?::\d+)?)\b""").find(rawSub)
+                    if (durMatch != null) {
+                        durationMs = parseDurationMs(durMatch.groupValues[1])
+                    }
+                }
+                val candidate = extractArtistCandidates(rawSub).firstOrNull()
+                if (!candidate.isNullOrBlank()) {
+                    return candidate to durationMs
+                }
+            }
+
+            val safeDefault = defaultArtist.trim().takeUnless { isMetadataNoiseSegment(it) } ?: "Unknown Artist"
+            return safeDefault to durationMs
+        }
+
+        internal fun extractSongMetadataFromColumns(
+            flexCols: JSONArray?,
+            fixedCols: JSONArray? = null,
+            defaultArtist: String = "Unknown Artist"
+        ): Pair<String, Long> {
+            val runArrays = mutableListOf<JSONArray>()
+            val rawSubtitles = mutableListOf<String>()
+
+            if (flexCols != null) {
+                for (c in 1 until flexCols.length()) {
+                    val runs = flexCols.optJSONObject(c)
+                        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                        ?.optJSONObject("text")
+                        ?.optJSONArray("runs")
+                        ?: continue
+                    runArrays.add(runs)
+                    val sb = StringBuilder()
+                    for (r in 0 until runs.length()) {
+                        sb.append(runs.optJSONObject(r)?.optString("text", "") ?: "")
+                    }
+                    val txt = sb.toString().trim()
+                    if (txt.isNotEmpty()) rawSubtitles.add(txt)
+                }
+            }
+
+            var (artist, durationMs) = extractSongMetadataFromRunsList(
+                runArrays = runArrays,
+                rawSubtitles = rawSubtitles,
+                defaultArtist = defaultArtist
+            )
+
+            if (durationMs == 0L && fixedCols != null) {
+                for (f in 0 until fixedCols.length()) {
+                    val runs = fixedCols.optJSONObject(f)
+                        ?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")
+                        ?.optJSONObject("text")
+                        ?.optJSONArray("runs")
+                        ?: continue
+                    for (r in 0 until runs.length()) {
+                        val t = runs.optJSONObject(r)?.optString("text", "")?.trim().orEmpty()
+                        if (DURATION_REGEX.matches(t)) {
+                            durationMs = parseDurationMs(t)
+                            if (durationMs > 0L) break
+                        }
+                    }
+                    if (durationMs > 0L) break
+                }
+            }
+
+            return artist to durationMs
+        }
+
+        fun extractArtistCandidates(raw: String): List<String> {
+            val segments = raw.split("•", "·", "\n")
+                .map { it.trim() }
+                .filter { !isMetadataNoiseSegment(it) }
+
+            if (segments.isEmpty()) return emptyList()
+            val out = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+
+            for (seg in segments) {
+                val cleanedSeg = seg
+                    .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""VEVO$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (cleanedSeg.isNotBlank() && seen.add(cleanedSeg.lowercase())) {
+                    out.add(cleanedSeg)
+                }
+                val parts = cleanedSeg.split(
+                    Regex("""(?:\s*,\s*|\s+&\s+|\s+x\s+|\s+(?:feat\.?|ft\.?|featuring|with)\s+)""", RegexOption.IGNORE_CASE)
+                )
+                for (p in parts) {
+                    val trimmed = p.trim()
+                    if (trimmed.isNotBlank() && seen.add(trimmed.lowercase())) {
+                        out.add(trimmed)
+                    }
+                }
+            }
+            return out
+        }
+
+        fun cleanArtistQueryPart(raw: String): String {
+            return extractArtistCandidates(raw).firstOrNull().orEmpty()
+        }
+
+        private fun normalizeForMatch(text: String): String {
+            val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
+            val noAccents = decomposed.replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            return noAccents
+                .lowercase()
+                .replace("&", " and ")
+                .replace("n'", " and ")
+                .replace(Regex("""[^a-z0-9\s]"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+        }
+
+        private fun tokenizeNormalized(norm: String): List<String> {
+            if (norm.isBlank()) return emptyList()
+            return norm.split(" ").filter { it.isNotBlank() }
+        }
+
+        private fun matchesArtistName(
+            candidateTitle: String,
+            candidateChannel: String,
+            expectedArtistRaw: String
+        ): Boolean {
+            val candidates = extractArtistCandidates(expectedArtistRaw)
+            if (candidates.isEmpty()) return true
+
+            val titleNorm = normalizeForMatch(candidateTitle)
+            val titleTokens = tokenizeNormalized(titleNorm)
+            val titleCondensed = titleNorm.replace(" ", "")
+
+            val channelNorm = normalizeForMatch(
+                candidateChannel
+                    .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""VEVO$""", RegexOption.IGNORE_CASE), "")
+            )
+            val channelTokens = tokenizeNormalized(channelNorm)
+            val channelCondensed = channelNorm.replace(" ", "")
+            val rawChannelLower = normalizeForMatch(candidateChannel).replace(" ", "")
+
+            return candidates.any { artist ->
+                val artistNorm = normalizeForMatch(artist)
+                val artistTokens = tokenizeNormalized(artistNorm)
+                val artistCondensed = artistNorm.replace(" ", "")
+                if (artistTokens.isEmpty() || artistCondensed.isEmpty()) return@any false
+
+                // 1. Word-sequence match in video title or channel name
+                val phraseMatchesTitle = containsTokenSubsequence(titleTokens, artistTokens)
+                val phraseMatchesChannel = containsTokenSubsequence(channelTokens, artistTokens)
+
+                // 2. Condensed channel handle match (e.g., "SleepToken", "BadOmensVEVO", "DuaLipaOfficial")
+                val handleMatches = when {
+                    channelCondensed == artistCondensed -> true
+                    rawChannelLower == "${artistCondensed}vevo" -> true
+                    rawChannelLower == "${artistCondensed}official" -> true
+                    rawChannelLower == "${artistCondensed}music" -> true
+                    artistCondensed.length >= 5 && channelCondensed.contains(artistCondensed) -> true
+                    artistTokens.size >= 2 && artistCondensed.length >= 6 && titleCondensed.contains(artistCondensed) -> true
+                    else -> false
+                }
+
+                // 3. Multi-word artist with conjunction differences (e.g. "Guns and Roses" vs "Guns N' Roses")
+                val significantArtistTokens = artistTokens.filter { it !in TITLE_STOPWORDS && it.length >= 2 }
+                val tokenCoverageChannel = significantArtistTokens.size >= 2 &&
+                    significantArtistTokens.all { it in channelTokens }
+                val tokenCoverageTitle = significantArtistTokens.size >= 2 &&
+                    significantArtistTokens.all { it in titleTokens }
+
+                phraseMatchesTitle || phraseMatchesChannel || handleMatches || tokenCoverageChannel || tokenCoverageTitle
+            }
+        }
+
+        private fun matchesTrackTitle(candidateTitle: String, expectedTitleRaw: String): Boolean {
+            val cleanExpected = cleanTrackQueryPart(expectedTitleRaw)
+            val expNorm = normalizeForMatch(cleanExpected)
+            val candNorm = normalizeForMatch(candidateTitle)
+            if (expNorm.isBlank() || candNorm.isBlank()) return false
+
+            val expTokens = tokenizeNormalized(expNorm)
+            val candTokens = tokenizeNormalized(candNorm)
+            val expCondensed = expNorm.replace(" ", "")
+            val candCondensed = candNorm.replace(" ", "")
+
+            if (expTokens.isEmpty() || candTokens.isEmpty()) return false
+
+            // Reject cover / karaoke / nightcore / reaction / slowed unless expected title explicitly has it
+            val candLower = candidateTitle.lowercase()
+            val expLower = expectedTitleRaw.lowercase()
+            for (bad in DISALLOWED_VIDEO_KEYWORDS) {
+                if (candLower.contains(bad) && !expLower.contains(bad)) {
+                    return false
+                }
+            }
+            if (Regex("""\bcover\b""").containsMatchIn(candLower) && !Regex("""\bcover\b""").containsMatchIn(expLower)) {
+                return false
+            }
+
+            // If expected title is an exact contiguous token subsequence in candidate title, strong match!
+            if (containsTokenSubsequence(candTokens, expTokens)) {
+                return true
+            }
+
+            // Condensed containment only for sufficiently distinctive titles (>= 5 chars)
+            if (expCondensed.length >= 5 && candCondensed.contains(expCondensed)) {
+                return true
+            }
+
+            // For longer multi-word titles, require all distinctive tokens (length >= 3 and non-stopword) to match
+            val distinctive = expTokens.filter { it !in TITLE_STOPWORDS }
+            if (distinctive.size >= 2 && distinctive.all { it in candTokens }) {
+                return true
+            }
+
+            return false
+        }
+
+        private fun containsTokenSubsequence(haystack: List<String>, needle: List<String>): Boolean {
+            if (needle.isEmpty() || needle.size > haystack.size) return false
+            outer@ for (start in 0..(haystack.size - needle.size)) {
+                for (offset in needle.indices) {
+                    if (haystack[start + offset] != needle[offset]) continue@outer
+                }
+                return true
+            }
+            return false
+        }
+
+        fun isVerifiedTrackMatch(
+            candidateTitle: String,
+            candidateArtist: String,
+            expectedTitle: String,
+            expectedArtist: String
+        ): Boolean {
+            return matchesTrackTitle(candidateTitle, expectedTitle) &&
+                matchesArtistName(candidateTitle, candidateArtist, expectedArtist)
+        }
+
+        /**
+         * Returns a ranking score if BOTH the song title AND artist/channel match,
+         * or null if either does not match.
+         */
+        fun scoreVerifiedVideoMatch(
+            candidateTitle: String,
+            candidateChannel: String,
+            expectedTitle: String,
+            expectedArtist: String
+        ): Int? {
+            if (!matchesTrackTitle(candidateTitle, expectedTitle)) return null
+            if (!matchesArtistName(candidateTitle, candidateChannel, expectedArtist)) return null
+
+            val lowerTitle = candidateTitle.lowercase()
+            val lowerChannel = candidateChannel.lowercase()
+            val expLower = expectedTitle.lowercase()
+
+            var score = 0
+            // Official music video priority
+            score += when {
+                lowerTitle.contains("official music video") -> 50
+                lowerTitle.contains("official video") || lowerTitle.contains("music video") -> 42
+                lowerTitle.contains("official visualizer") || lowerTitle.contains("visualizer") -> 30
+                lowerTitle.contains("official lyric video") || lowerTitle.contains("lyric video") -> 20
+                lowerTitle.contains("official audio") -> 12
+                else -> 5
+            }
+
+            // Channel identity boost
+            val channelMatchesArtist = matchesArtistName("", candidateChannel, expectedArtist)
+            if (channelMatchesArtist) score += 35
+            if (lowerChannel.contains("vevo")) score += 16
+            if (lowerChannel.endsWith("- topic")) score -= 18
+
+            // Variant hygiene (don't pick remix / live when source song isn't remix / live)
+            if (lowerTitle.contains("remix") && !expLower.contains("remix")) score -= 30
+            if (Regex("""\blive\b""").containsMatchIn(lowerTitle) && !Regex("""\blive\b""").containsMatchIn(expLower)) score -= 22
+
+            return score
         }
         val DEFAULT_INITIAL_ARTISTS = listOf(
             Artist(

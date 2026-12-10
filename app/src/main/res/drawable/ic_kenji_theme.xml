@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left floppy golden retriever ear -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.2,6.2 C4.6,6.4 3.0,9.4 3.4,13.6 C3.6,15.6 4.8,16.5 6.0,15.8 C6.7,15.4 7.0,14.2 7.1,12.5 Z" />
+    <!-- Right floppy golden retriever ear -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.8,6.2 C19.4,6.4 21.0,9.4 20.6,13.6 C20.4,15.6 19.2,16.5 18.0,15.8 C17.3,15.4 17.0,14.2 16.9,12.5 Z" />
+    <!-- Head & muzzle cutout with evenOdd eyes + nose -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,4.5 C8.5,4.5 6.5,6.8 6.5,10.2 C6.5,12.0 7.0,13.6 7.8,15.0 C8.4,17.8 10.0,19.6 12,19.6 C14.0,19.6 15.6,17.8 16.2,15.0 C17.0,13.6 17.5,12.0 17.5,10.2 C17.5,6.8 15.5,4.5 12,4.5 Z M9.6,10.6 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0 Z M14.4,10.6 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0 Z M10.6,13.6 C10.6,13.0 11.2,12.8 12,12.8 C12.8,12.8 13.4,13.0 13.4,13.6 C13.4,14.3 12.6,15.2 12,15.2 C11.4,15.2 10.6,14.3 10.6,13.6 Z" />
+    <!-- Happy golden retriever smile -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M9.8,16.3 C10.4,17.2 11.4,17.3 12,16.5 C12.6,17.3 13.6,17.2 14.2,16.3"
+        android:strokeColor="#00000000"
+        android:strokeWidth="0" />
+</vector>

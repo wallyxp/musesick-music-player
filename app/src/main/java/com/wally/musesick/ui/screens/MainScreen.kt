@@ -8,8 +8,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -67,7 +72,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,11 +89,15 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import java.io.File
@@ -97,6 +106,7 @@ import com.wally.musesick.R
 import com.wally.musesick.ui.MusicViewModel
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.model.Playlist
 import com.wally.musesick.ui.ScreenState
@@ -106,8 +116,13 @@ import com.wally.musesick.ui.components.EditPlaylistSheet
 import com.wally.musesick.ui.components.ExistingPlaylistSheet
 import androidx.compose.runtime.CompositionLocalProvider
 import com.wally.musesick.ui.components.GlassmorphicCircleButton
+import com.wally.musesick.ui.components.LaunchTypographySplash
 import com.wally.musesick.ui.components.LocalAnimationsEnabled
+import com.wally.musesick.ui.theme.GoogleSansFontFamily
 import com.wally.musesick.ui.components.LocalAppHazeState
+import com.wally.musesick.ui.components.AnimatedAquaBackground
+import com.wally.musesick.ui.components.frostedGlassBlur
+import com.wally.musesick.ui.components.themedGlassBorder
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import com.wally.musesick.ui.components.MiniPlayerBar
@@ -211,15 +226,32 @@ fun MainScreen(
 
     // For You & Search States
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
+    val newSongReels by viewModel.newSongReels.collectAsState()
+    val isNewSongsLoading by viewModel.isNewSongsLoading.collectAsState()
     val animatedArtworkUrls by viewModel.animatedArtworkUrls.collectAsState()
     val favoriteArtists by viewModel.favoriteArtists.collectAsState()
     val suggestedPlaylists by viewModel.suggestedPlaylists.collectAsState()
     val exploreGenrePlaylists by viewModel.exploreGenrePlaylists.collectAsState()
-    val suggestedSongs by viewModel.suggestedSongs.collectAsState()
-    val isLoadingMoreSuggestedSongs by viewModel.isLoadingMoreSuggestedSongs.collectAsState()
+    val browseCategoryCovers by viewModel.browseCategoryCovers.collectAsState()
+    val suggestedAlbums by viewModel.suggestedAlbums.collectAsState()
+    val isLoadingMoreSuggestedAlbums by viewModel.isLoadingMoreSuggestedAlbums.collectAsState()
     val isSuggestedPlaylistsLoading by viewModel.isSuggestedPlaylistsLoading.collectAsState()
     val animationsEnabled by viewModel.animationsEnabled.collectAsState()
+    val suggestedSongsEnabled by viewModel.suggestedSongsEnabled.collectAsState()
+    val availableForYouSections = remember(suggestedSongsEnabled) {
+        if (suggestedSongsEnabled) ForYouSection.entries
+        else listOf(ForYouSection.SUGGESTED_FOR_YOU, ForYouSection.PLAYLISTS)
+    }
+    var showLaunchSplash by rememberSaveable { mutableStateOf(animationsEnabled) }
+    LaunchedEffect(animationsEnabled) {
+        if (!animationsEnabled && showLaunchSplash) {
+            showLaunchSplash = false
+        }
+    }
+    var topWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
     val recentSearches by viewModel.recentSearches.collectAsState()
+    val searchSuggestions by viewModel.searchSuggestions.collectAsState()
+    val searchFilter by viewModel.searchFilter.collectAsState()
     var isAddFavoriteArtistSheetOpen by remember { mutableStateOf(false) }
 
     // Song Context Menu State
@@ -239,8 +271,9 @@ fun MainScreen(
     val downloadProgress by viewModel.downloadProgress.collectAsState()
     val updateToastMessage by viewModel.updateToastMessage.collectAsState()
 
-    // Offline User Profile State
+    // Offline User Profile & Stats State
     val userProfile by viewModel.userProfile.collectAsState()
+    val musesickStats by viewModel.musesickStats.collectAsState()
     var isImportPlaylistDialogOpen by remember { mutableStateOf(false) }
 
     // YouTube Music Account State
@@ -261,65 +294,49 @@ fun MainScreen(
     }
 
     // Two main Home modes toggled via top-left pill: For You (0) & Local (1)
-    val homeModes = remember { listOf("For You", "Local") }
     val isLocalMode = selectedTab == 1
     var selectedForYouSection by remember { mutableStateOf(ForYouSection.SUGGESTED_FOR_YOU) }
+    val forYouSwipeProgressState = remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(suggestedSongsEnabled) {
+        if (!suggestedSongsEnabled && selectedForYouSection == ForYouSection.NEW_SONGS) {
+            selectedForYouSection = ForYouSection.SUGGESTED_FOR_YOU
+        }
+    }
 
     val isForYouLandedCompletely = currentScreen == ScreenState.HOME && !isLocalMode
     val isLocalLandedCompletely = currentScreen == ScreenState.HOME && isLocalMode
 
     val suggestedListState = rememberLazyListState()
-    val recentListState = rememberLazyListState()
+    val reelsPagerState = rememberPagerState(pageCount = { maxOf(newSongReels.size, 1) })
     val playlistsListState = rememberLazyListState()
     val localListState = rememberLazyListState()
 
-    val activeForYouListState = when (selectedForYouSection) {
-        ForYouSection.SUGGESTED_FOR_YOU -> suggestedListState
-        ForYouSection.RECENTLY_PLAYED -> recentListState
-        ForYouSection.PLAYLISTS -> playlistsListState
-    }
+    val isNewSongsReels = suggestedSongsEnabled && !isLocalMode && selectedForYouSection == ForYouSection.NEW_SONGS
+    val isOnReelsTab = currentScreen == ScreenState.HOME && isNewSongsReels
+    var isReelsMuted by remember { mutableStateOf(false) }
 
-    val isTopScrolled by remember(isLocalMode, selectedForYouSection) {
-        derivedStateOf {
-            if (!isLocalMode) {
-                activeForYouListState.firstVisibleItemIndex > 0 || activeForYouListState.firstVisibleItemScrollOffset > 0
-            } else {
-                localListState.firstVisibleItemIndex > 0 || localListState.firstVisibleItemScrollOffset > 0
-            }
+    LaunchedEffect(isOnReelsTab) {
+        if (isOnReelsTab) {
+            isReelsMuted = false
+            viewModel.pauseMainPlaybackForReels()
         }
     }
 
-    var isDetailScrolledToBottom by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentScreen) {
-        isDetailScrolledToBottom = false
-    }
-
-    val isHomeScrolledToBottom by remember(isLocalMode, selectedForYouSection) {
-        derivedStateOf {
-            if (!isLocalMode) {
-                !activeForYouListState.canScrollForward && activeForYouListState.canScrollBackward
-            } else {
-                !localListState.canScrollForward && localListState.canScrollBackward
-            }
+    var prevMainPlaying by remember { mutableStateOf(isCurrentTrackPlaying) }
+    LaunchedEffect(isCurrentTrackPlaying) {
+        val startedPlaying = !prevMainPlaying && isCurrentTrackPlaying
+        prevMainPlaying = isCurrentTrackPlaying
+        if (startedPlaying && isOnReelsTab) {
+            isReelsMuted = true
         }
     }
 
-    val isCurrentScreenAtBottom by remember {
-        derivedStateOf {
-            if (currentScreen == ScreenState.HOME) {
-                isHomeScrolledToBottom
-            } else {
-                isDetailScrolledToBottom
-            }
+    LaunchedEffect(isNewSongsReels, isOffline) {
+        if (isNewSongsReels && !isOffline) {
+            viewModel.loadNewSongsIfNeeded()
         }
     }
-
-    val bottomBlurAlpha by animateFloatAsState(
-        targetValue = if (isCurrentScreenAtBottom) 0f else 1f,
-        animationSpec = tween(durationMillis = if (animationsEnabled) 280 else 0),
-        label = "bottom_blur_alpha"
-    )
 
     val localFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -362,11 +379,11 @@ fun MainScreen(
         TimeThemeHelper.getCurrentHour()
     }
 
-    val aquaBackgroundDrawableRes = R.drawable.damegami
+    val aquaBackgroundDrawableRes = R.drawable.darugami
 
     // All 4 themes (DEFAULT, AQUA, CUSTOM_IMAGE, CUSTOM_COLOR) use immersive glassmorphic styling
     val isGlassmorphism = true
-    val isCustomImage = appTheme == AppTheme.CUSTOM_IMAGE || appTheme == AppTheme.AQUA || appTheme == AppTheme.DEFAULT
+    val isCustomImage = appTheme == AppTheme.CUSTOM_IMAGE || appTheme == AppTheme.AQUA || appTheme == AppTheme.KENJI || appTheme == AppTheme.DEFAULT
     val isImageBackground = isCustomImage
 
     val hazeState = remember { HazeState() }
@@ -377,114 +394,546 @@ fun MainScreen(
             .fillMaxSize()
             .background(Color(0xFF070505))
     ) {
-        // Theme wallpaper background layer (GPU-optimized: zero full-screen blur passes for default gradients, downsampled bilinear bokeh for images)
-        when (appTheme) {
-            AppTheme.DEFAULT -> {
-                // Gradient based on the local time of the device (inherently smooth vector shader - no GPU blur penalty)
-                val defaultGradient = remember(currentHour) {
-                    Brush.linearGradient(
-                        colors = TimeThemeHelper.getGradientColors(currentHour),
-                        start = androidx.compose.ui.geometry.Offset.Zero,
-                        end = androidx.compose.ui.geometry.Offset.Infinite
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(defaultGradient)
-                )
-                // Darkened layer on top (same as custom image)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.72f))
-                )
-            }
-            AppTheme.AQUA -> {
-                Image(
-                    painter = painterResource(id = R.drawable.aqua_ambient_bg),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scale(1.05f)
-                        .clipToBounds(),
-                    contentScale = ContentScale.Crop
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.78f))
-                )
-            }
-            AppTheme.CUSTOM_IMAGE -> {
-                if (!customThemeImagePath.isNullOrEmpty()) {
-                    val context = LocalContext.current
-                    val customImageReq = remember(customThemeImagePath) {
-                        ImageRequest.Builder(context)
-                            .data(File(customThemeImagePath!!))
-                            .size(360, 640)
-                            .crossfade(false)
-                            .build()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .haze(state = hazeState)
+        ) {
+        // Theme wallpaper background layer with fluid crossfade when switching themes or custom image
+        Crossfade(
+            targetState = appTheme to customThemeImagePath,
+            animationSpec = tween(
+                durationMillis = if (animationsEnabled) 420 else 0,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            ),
+            label = "theme_wallpaper_crossfade",
+            modifier = Modifier.fillMaxSize()
+        ) { (activeTheme, activeCustomImagePath) ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (activeTheme) {
+                    AppTheme.DEFAULT -> {
+                        val defaultGradient = remember(currentHour) {
+                            Brush.linearGradient(
+                                colors = TimeThemeHelper.getGradientColors(currentHour),
+                                start = androidx.compose.ui.geometry.Offset.Zero,
+                                end = androidx.compose.ui.geometry.Offset.Infinite
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(defaultGradient)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.72f))
+                        )
                     }
-                    AsyncImage(
-                        model = customImageReq,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(1.05f)
-                            .clipToBounds(),
-                        contentScale = ContentScale.Crop
-                    )
+                    AppTheme.AQUA -> {
+                        AnimatedAquaBackground(
+                            animationsEnabled = animationsEnabled,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    AppTheme.KENJI -> {
+                        Image(
+                            painter = painterResource(id = R.drawable.kenji_bg),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.05f)
+                                .clipToBounds(),
+                            contentScale = ContentScale.Crop
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.68f))
+                        )
+                    }
+                    AppTheme.CUSTOM_IMAGE -> {
+                        if (!activeCustomImagePath.isNullOrEmpty()) {
+                            val context = LocalContext.current
+                            val customImageReq = remember(activeCustomImagePath) {
+                                ImageRequest.Builder(context)
+                                    .data(File(activeCustomImagePath))
+                                    .size(360, 640)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = customImageReq,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .scale(1.05f)
+                                    .clipToBounds(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.78f))
+                        )
+                    }
+                    AppTheme.CUSTOM_COLOR -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF070505))
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.78f))
-                )
-            }
-            AppTheme.CUSTOM_COLOR -> {
-                // Choose color: same as custom image with black background and selected accent color
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF070505))
-                )
             }
         }
 
-        // Expansive bottom gradient overlay for smooth scrolling immersion
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(380.dp)
-                .align(Alignment.BottomCenter)
-                .graphicsLayer { alpha = bottomBlurAlpha }
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0x18000000),
-                            Color(0x45000000),
-                            Color(0x8A000000),
-                            Color(0xCE000000),
-                            Color(0xFA000000)
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                    if (!animationsEnabled) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else if (targetState == ScreenState.SEARCH) {
+                        (slideInVertically(
+                            initialOffsetY = { (it * 0.25f).toInt() },
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 620f)
+                        ) + fadeIn(tween(140))) togetherWith fadeOut(tween(100))
+                    } else if (initialState == ScreenState.SEARCH) {
+                        fadeIn(tween(110)) togetherWith (slideOutVertically(
+                            targetOffsetY = { (it * 0.25f).toInt() },
+                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 620f)
+                        ) + fadeOut(tween(120)))
+                    } else if (targetState.ordinal > initialState.ordinal) {
+                        (slideInHorizontally(
+                            initialOffsetX = { (it * 0.28f).toInt() },
+                            animationSpec = tween(durationMillis = 260, easing = ease)
+                        ) + fadeIn(tween(220, easing = ease))) togetherWith
+                            (slideOutHorizontally(
+                                targetOffsetX = { -(it * 0.14f).toInt() },
+                                animationSpec = tween(durationMillis = 220, easing = ease)
+                            ) + fadeOut(tween(150)))
+                    } else {
+                        (slideInHorizontally(
+                            initialOffsetX = { -(it * 0.14f).toInt() },
+                            animationSpec = tween(durationMillis = 260, easing = ease)
+                        ) + fadeIn(tween(220, easing = ease))) togetherWith
+                            (slideOutHorizontally(
+                                targetOffsetX = { (it * 0.28f).toInt() },
+                                animationSpec = tween(durationMillis = 220, easing = ease)
+                            ) + fadeOut(tween(150)))
+                    }
+                },
+                label = "screen_transition"
+            ) { screen ->
+                when (screen) {
+                    ScreenState.HOME -> {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // Main toggleable screens: For You <-> Local (swiping inside For You switches sections)
+                            AnimatedContent(
+                                targetState = isLocalMode,
+                                transitionSpec = {
+                                    val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                    if (!animationsEnabled) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        val dir = if (targetState) 1 else -1
+                                        (slideInHorizontally(
+                                            initialOffsetX = { dir * (it * 0.12f).toInt() },
+                                            animationSpec = tween(260, easing = ease)
+                                        ) + fadeIn(tween(220, easing = ease))) togetherWith
+                                            (slideOutHorizontally(
+                                                targetOffsetX = { -dir * (it * 0.08f).toInt() },
+                                                animationSpec = tween(200, easing = ease)
+                                            ) + fadeOut(tween(150)))
+                                    }
+                                },
+                                label = "home_mode_toggle",
+                                modifier = Modifier.fillMaxSize()
+                            ) { localActive ->
+                                if (!localActive) {
+                                    val lovedTrackIds = remember(playlists) {
+                                        playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
+                                            ?.tracks?.map { it.id }?.toSet() ?: emptySet()
+                                    }
+                                    val isReelsPlaybackAllowed = currentScreen == ScreenState.HOME &&
+                                        !isLocalMode &&
+                                        !isFullPlayerOpen &&
+                                        !isAddFavoriteArtistSheetOpen &&
+                                        editingPlaylist == null &&
+                                        !isYtLoginDialogOpen &&
+                                        !isImportPlaylistDialogOpen
+                                    ForYouTab(
+                                        suggestedListState = suggestedListState,
+                                        reelsPagerState = reelsPagerState,
+                                        playlistsListState = playlistsListState,
+                                        newSongReels = newSongReels,
+                                        isNewSongsLoading = isNewSongsLoading,
+                                        isReelsPlaybackAllowed = isReelsPlaybackAllowed,
+                                        isReelsMuted = isReelsMuted,
+                                        onToggleReelsMute = {
+                                            val nextMuted = !isReelsMuted
+                                            isReelsMuted = nextMuted
+                                            if (!nextMuted) {
+                                                viewModel.pauseMainPlaybackForReels()
+                                            }
+                                        },
+                                        onPlayFullSongFromReel = { track, queue ->
+                                            isReelsMuted = true
+                                            viewModel.playTrack(track, queue)
+                                            viewModel.openFullPlayer()
+                                        },
+                                        onEnsureReelResolved = { viewModel.ensureReelMediaResolved(it) },
+                                        onLoadMoreNewSongs = { viewModel.loadMoreNewSongs() },
+                                        onRefreshNewSongs = { viewModel.loadNewSongsIfNeeded(force = true) },
+                                        favoriteArtists = favoriteArtists,
+                                        playlists = playlists,
+                                        suggestedPlaylists = suggestedPlaylists,
+                                        exploreGenrePlaylists = exploreGenrePlaylists,
+                                        suggestedAlbums = suggestedAlbums,
+                                        isLoadingMoreSuggestedAlbums = isLoadingMoreSuggestedAlbums,
+                                        onLoadMoreSuggestedAlbums = { viewModel.loadMoreSuggestedAlbums() },
+                                        isSuggestedPlaylistsLoading = isSuggestedPlaylistsLoading,
+                                        selectedSection = selectedForYouSection,
+                                        availableSections = availableForYouSections,
+                                        onSectionSelected = { selectedForYouSection = it },
+                                        onSwipeProgressChanged = { forYouSwipeProgressState.value = it },
+                                        lovedTrackIds = lovedTrackIds,
+                                        isOffline = isOffline,
+                                        onGoToDownloads = {
+                                            viewModel.setTab(1)
+                                            viewModel.setLocalFormatFilter("DOWNLOADED")
+                                        },
+                                        onManageFavoriteArtists = { isAddFavoriteArtistSheetOpen = true },
+                                        onCreatePlaylistClick = { viewModel.openNewPlaylistSheet() },
+                                        onImportPlaylistClick = { isImportPlaylistDialogOpen = true },
+                                        onArtistClick = { viewModel.startArtistRadio(it) },
+                                        loadingArtistRadioId = loadingArtistRadioId,
+                                        onPlaylistClick = { viewModel.selectPlaylist(it) },
+                                        onPlayPlaylistDirect = { playlist -> viewModel.playAllFromPlaylist(playlist) },
+                                        onAlbumClick = { viewModel.selectAlbum(it) },
+                                        onPlayAlbum = { viewModel.playAlbum(it) },
+                                        onShareAlbum = { album ->
+                                            val targetId = album.browseId ?: album.id
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(
+                                                    Intent.EXTRA_TEXT,
+                                                    "Listening to ${album.title} by ${album.artist} https://music.youtube.com/browse/$targetId"
+                                                )
+                                            }
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        },
+                                        onSongClick = { track, list -> viewModel.playTrack(track, list) },
+                                        onSongLongClick = { viewModel.openSongMenu(it) },
+                                        onToggleLove = { viewModel.toggleLoveTrack(it) },
+                                        onShareTrack = { track ->
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                if (track.isLocal) {
+                                                    putExtra(Intent.EXTRA_TEXT, "Listening to ${track.title} by ${track.artist}")
+                                                } else {
+                                                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${track.id}")
+                                                }
+                                            }
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        },
+                                        onAddTrackToPlaylist = { viewModel.openExistingPlaylistSheet(it) }
+                                    )
+                                } else {
+                                    LocalTab(
+                                        listState = localListState,
+                                        allTracks = localTracks,
+                                        filteredTracks = filteredLocalTracks,
+                                        isLoading = isLocalLoading,
+                                        selectedFilter = localFilter,
+                                        playingTrackId = currentPlayingTrackId,
+                                        isPlaying = isCurrentTrackPlaying,
+                                        isTrackDownloaded = { viewModel.isSongDownloaded(it) },
+                                        totalDownloadStorage = totalDownloadStorage,
+                                        onFilterSelect = { viewModel.setLocalFormatFilter(it) },
+                                        onRefresh = { viewModel.loadLocalTracks() },
+                                        onFilesPicked = { viewModel.onFilesPicked(it) },
+                                        onTrackSelect = { track, list -> viewModel.playTrack(track, list) },
+                                        onTrackLongClick = { viewModel.openSongMenu(it) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ScreenState.ARTIST_DETAIL -> {
+                        selectedArtist?.let { artist ->
+                            ArtistDetailScreen(
+                                artist = artist,
+                                albums = artistAlbums,
+                                songs = artistSongs,
+                                isLoading = isArtistLoading,
+                                playingTrackId = currentPlayingTrackId,
+                                isPlaying = isCurrentTrackPlaying,
+                                onBack = { viewModel.navigateBack() },
+                                onAlbumClick = { viewModel.selectAlbum(it) },
+                                onSongClick = { track, list -> viewModel.playTrack(track, list) },
+                                onSongLongClick = { viewModel.openSongMenu(it) },
+                                onSeeMoreSongs = { viewModel.openArtistSongsList() },
+                                onPlay = { viewModel.playArtist(artist, shuffle = false) },
+                                onShufflePlay = { viewModel.playArtist(artist, shuffle = true) },
+                                isFavorite = favoriteArtists.any { it.id == artist.id },
+                                onToggleFavorite = { viewModel.toggleFavoriteArtist(artist) },
+                                onBottomReachedChanged = {}
+                            )
+                        }
+                    }
+                    ScreenState.ALBUM_DETAIL -> {
+                        selectedAlbum?.let { album ->
+                            AlbumDetailScreen(
+                                album = album,
+                                tracks = albumTracks,
+                                isLoading = isAlbumLoading,
+                                playingTrackId = currentPlayingTrackId,
+                                isPlaying = isCurrentTrackPlaying,
+                                onBack = { viewModel.navigateBack() },
+                                onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+                                onTrackLongClick = { viewModel.openSongMenu(it) },
+                                onBottomReachedChanged = {}
+                            )
+                        }
+                    }
+                    ScreenState.PLAYLIST_DETAIL -> {
+                        selectedPlaylist?.let { playlist ->
+                            PlaylistDetailScreen(
+                                playlist = playlist,
+                                playingTrackId = currentPlayingTrackId,
+                                onBack = { viewModel.navigateBack() },
+                                onTrackClick = { track, _ -> viewModel.playPlaylistTrack(playlist, track) },
+                                onTrackLongClick = { viewModel.openSongMenu(it) },
+                                onPlayAll = { _ -> viewModel.playAllFromPlaylist(playlist) },
+                                onShuffleAll = { _ -> viewModel.shuffleAllFromPlaylist(playlist) },
+                                onRemoveTrack = { track -> viewModel.removeTrackFromPlaylist(playlist.id, track.id) },
+                                onDeletePlaylist = { viewModel.deletePlaylist(playlist.id) },
+                                onExportLocally = {
+                                    val json = viewModel.exportPlaylistAsJson(playlist)
+                                    pendingExportJson = json
+                                    pendingExportTitle = playlist.title
+                                    saveFileLauncher.launch("${playlist.title}.json")
+                                },
+                                onExportShare = {
+                                    val json = viewModel.exportPlaylistAsJson(playlist)
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_TEXT, json)
+                                        putExtra(Intent.EXTRA_SUBJECT, "Musesick Playlist: ${playlist.title}")
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share playlist via..."))
+                                },
+                                onReorderTracks = { from, to ->
+                                    viewModel.reorderTracksInPlaylist(playlist.id, from, to)
+                                },
+                                onUpdateTracks = { newTracks ->
+                                    viewModel.updatePlaylistTracks(playlist.id, newTracks)
+                                },
+                                isTrackDownloaded = { viewModel.isSongDownloaded(it.id) },
+                                onEditPlaylist = {
+                                    editingPlaylist = playlist
+                                },
+                                onBottomReachedChanged = {}
+                            )
+                        }
+                    }
+                    ScreenState.ARTIST_MANAGER -> {
+                        ArtistSearchScreen(
+                            artists = artists,
+                            searchQuery = artistSearchQuery,
+                            searchResults = artistSearchResults,
+                            isSearching = isArtistSearching,
+                            onSearchQueryChange = { viewModel.onArtistSearchQueryChanged(it) },
+                            onAddArtist = { artist ->
+                                viewModel.addArtist(artist)
+                                Toast.makeText(context, "Added ${artist.name} to Home", Toast.LENGTH_SHORT).show()
+                            },
+                            onRemoveArtist = { artist ->
+                                viewModel.removeArtist(artist)
+                                Toast.makeText(context, "Removed ${artist.name}", Toast.LENGTH_SHORT).show()
+                            },
+                            onToggleVisibility = { artist -> viewModel.toggleArtistVisibility(artist) },
+                            onResetDefaults = {
+                                viewModel.resetArtistsToDefault()
+                                Toast.makeText(context, "Restored default artists", Toast.LENGTH_SHORT).show()
+                            },
+                            onBack = { viewModel.closeArtistManager() }
                         )
-                    )
-                )
-        )
+                    }
+                    ScreenState.ARTIST_TRACK_LIST -> {
+                        selectedArtist?.let { artist ->
+                            ArtistTrackListScreen(
+                                artist = artist,
+                                trackListType = artistTrackListType,
+                                tracks = allArtistTracks,
+                                isLoading = isAllTracksLoading,
+                                playingTrackId = currentPlayingTrackId,
+                                isPlaying = isCurrentTrackPlaying,
+                                onBack = { viewModel.navigateBack() },
+                                onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+                                onTrackLongClick = { viewModel.openSongMenu(it) },
+                                onPlayAll = { tracks -> viewModel.playAll(tracks) },
+                                onShuffleAll = { tracks -> viewModel.shuffleAll(tracks) },
+                                isTrackDownloaded = { viewModel.isSongDownloaded(it) },
+                                onBottomReachedChanged = {}
+                            )
+                        }
+                    }
+                    ScreenState.SEARCH -> {
+                        SearchScreen(
+                            searchQuery = searchQuery,
+                            searchResult = searchResult,
+                            searchSuggestions = searchSuggestions,
+                            selectedFilter = searchFilter,
+                            recentSearches = recentSearches,
+                            exploreGenrePlaylists = exploreGenrePlaylists,
+                            browseCategoryCovers = browseCategoryCovers,
+                            isLoading = isSearchLoading,
+                            playingTrackId = currentPlayingTrackId,
+                            isPlaying = isCurrentTrackPlaying,
+                            onSearchQueryChange = { viewModel.onSearchQueryChanged(it) },
+                            onSubmitSearch = { viewModel.submitSearchQuery(it) },
+                            onFilterSelected = { viewModel.onSearchFilterSelected(it) },
+                            onRecordRecentArtist = { viewModel.addRecentArtist(it) },
+                            onRecordRecentAlbum = { viewModel.addRecentAlbum(it) },
+                            onRecordRecentTrack = { viewModel.addRecentTrack(it) },
+                            onRecordRecentPlaylist = { viewModel.addRecentPlaylist(it) },
+                            onRemoveRecentSearch = { viewModel.removeRecentSearch(it) },
+                            onClearRecentSearches = { viewModel.clearRecentSearches() },
+                            onArtistClick = { viewModel.selectArtist(it) },
+                            onAlbumClick = { viewModel.selectAlbum(it) },
+                            onPlaylistClick = { viewModel.selectPlaylist(it) },
+                            onSongClick = { track, list -> viewModel.playTrack(track, list) },
+                            onSongLongClick = { viewModel.openSongMenu(it) },
+                            onBack = { viewModel.navigateBack() },
+                            isTrackDownloaded = { viewModel.isSongDownloaded(it) },
+                            appTheme = appTheme
+                        )
+                    }
+                    ScreenState.RECENTLY_PLAYED -> {
+                        RecentlyPlayedScreen(
+                            tracks = recentlyPlayed,
+                            playingTrackId = currentPlayingTrackId,
+                            isPlaying = isCurrentTrackPlaying,
+                            onBack = { viewModel.navigateBack() },
+                            onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+                            onTrackLongClick = { viewModel.openSongMenu(it) },
+                            onPlayAll = { tracks -> viewModel.playAll(tracks) },
+                            onShuffleAll = { tracks -> viewModel.shuffleAll(tracks) },
+                            onClearAll = {
+                                viewModel.clearRecentlyPlayed()
+                                Toast.makeText(context, "Recently played cleared", Toast.LENGTH_SHORT).show()
+                            },
+                            appTheme = appTheme,
+                            onBottomReachedChanged = {}
+                        )
+                    }
+                    ScreenState.SETTINGS -> {
+                        SettingsScreen(
+                            currentVersion = viewModel.currentAppVersion,
+                            appTheme = appTheme,
+                            appThemeVariant = appThemeVariant,
+                            customAccentColor = customAccentColor,
+                            isCheckingUpdate = isCheckingUpdate,
+                            userProfile = userProfile,
+                            onOpenProfileMenu = { viewModel.openProfileMenu() },
+                            ytAccountInfo = ytAccountInfo,
+                            isSyncingYtAccount = isSyncingYtAccount,
+                            autoSyncInterval = autoSyncInterval,
+                            onLoginYtMusic = { isYtLoginDialogOpen = true },
+                            onSyncYtMusic = { viewModel.refreshYtAccountAndPlaylists(silent = false) },
+                            onLogoutYtMusic = { viewModel.logoutYtMusic() },
+                            onOpenAutoSync = { viewModel.openAutoSyncSettings() },
+                            animationsEnabled = animationsEnabled,
+                            onToggleAnimations = { viewModel.setAnimationsEnabled(it) },
+                            suggestedSongsEnabled = suggestedSongsEnabled,
+                            onToggleSuggestedSongs = { viewModel.setSuggestedSongsEnabled(it) },
+                            onBack = { viewModel.navigateBack() },
+                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onOpenAppTheme = { viewModel.openAppThemeSettings() }
+                        )
+                    }
+                    ScreenState.SETTINGS_AUTO_SYNC -> {
+                        SettingsAutoSyncScreen(
+                            selectedInterval = autoSyncInterval,
+                            isSyncing = isSyncingYtAccount,
+                            isLoggedIn = ytAccountInfo != null,
+                            onSelectInterval = { viewModel.setAutoSyncInterval(it) },
+                            onSyncNow = {
+                                if (ytAccountInfo != null) {
+                                    viewModel.refreshYtAccountAndPlaylists(silent = false)
+                                } else {
+                                    isYtLoginDialogOpen = true
+                                }
+                            },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                    ScreenState.SETTINGS_APP_THEME -> {
+                        SettingsAppThemeScreen(
+                            currentTheme = appTheme,
+                            currentVariant = appThemeVariant,
+                            customAccentColor = customAccentColor,
+                            customThemeImagePath = customThemeImagePath,
+                            onThemeSelected = { theme, variant -> viewModel.setAppTheme(theme, variant) },
+                            onVariantSelected = { viewModel.setAppThemeVariant(it) },
+                            onColorSelected = { viewModel.setCustomAccentColor(it) },
+                            onSelectCustomImage = { viewModel.setCustomThemeImage(it) },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                    ScreenState.SETTINGS_PROFILE_MENU -> {
+                        SettingsProfileMenuScreen(
+                            userProfile = userProfile,
+                            onOpenEditProfile = { viewModel.openEditProfile() },
+                            onOpenMusesickStats = { viewModel.openMusesickStats() },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                    ScreenState.SETTINGS_EDIT_PROFILE -> {
+                        SettingsEditProfileScreen(
+                            currentProfile = userProfile,
+                            onSaveProfile = { name, avatarUri, removeAvatar ->
+                                viewModel.updateUserProfile(name, avatarUri, removeAvatar)
+                            },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                    ScreenState.SETTINGS_STATS -> {
+                        val statsLovedIds = remember(playlists) {
+                            playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
+                                ?.tracks?.map { it.id }?.toSet() ?: emptySet()
+                        }
+                        MusesickStatsScreen(
+                            stats = musesickStats,
+                            userProfile = userProfile,
+                            lovedTrackIds = statsLovedIds,
+                            onSelectYear = { viewModel.selectStatsYear(it) },
+                            onSelectMonth = { viewModel.selectStatsMonth(it) },
+                            onArtistClick = { viewModel.selectArtist(it) },
+                            onTrackClick = { track, queue -> viewModel.playTrack(track, queue) },
+                            onTrackLongClick = { viewModel.openSongMenu(it) },
+                            onClearStats = { viewModel.clearListeningStats() },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                }
+            }
+        }
+        }
 
-        Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Transparent),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0.dp),
-            bottomBar = {
-            CompositionLocalProvider(LocalAppHazeState provides hazeState) {
+        CompositionLocalProvider(LocalAppHazeState provides hazeState) {
+        Box(modifier = Modifier.fillMaxSize()) {
             val isAccountsOrSettings = currentScreen == ScreenState.SETTINGS ||
                     currentScreen == ScreenState.SETTINGS_APP_THEME ||
                     currentScreen == ScreenState.SETTINGS_AUTO_SYNC ||
-                    currentScreen == ScreenState.SETTINGS_EDIT_PROFILE
+                    currentScreen == ScreenState.SETTINGS_PROFILE_MENU ||
+                    currentScreen == ScreenState.SETTINGS_EDIT_PROFILE ||
+                    currentScreen == ScreenState.SETTINGS_STATS
             val showBottomBar = currentScreen != ScreenState.SEARCH && !isFullPlayerOpen && !isAccountsOrSettings && !isNewPlaylistSheetOpen
             AnimatedVisibility(
                 visible = showBottomBar,
@@ -495,27 +944,25 @@ fun MainScreen(
                 exit = slideOutVertically(
                     targetOffsetY = { it },
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
-                ) + fadeOut(animationSpec = tween(140))
+                ) + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    // Smooth gradient overlay in the bottom section
-                    val bg = if (isGlassmorphism) Color(0xCC050505) else MaterialTheme.colorScheme.background
-                    val bottomGradientBrush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.25f to bg.copy(alpha = 0.25f),
-                        0.55f to bg.copy(alpha = 0.58f),
-                        0.78f to bg.copy(alpha = 0.84f),
-                        1.0f to bg
-                    )
+                    // Subtle ambient bottom black gradient behind floating controls
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(240.dp)
-                            .graphicsLayer { alpha = bottomBlurAlpha }
-                            .background(bottomGradientBrush)
+                            .height(150.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.55f to Color.Black.copy(alpha = 0.28f),
+                                    1.0f to Color.Black.copy(alpha = 0.58f)
+                                )
+                            )
                     )
 
                     Column(
@@ -528,6 +975,12 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.BottomCenter
                         ) {
+                            val floatingBarBottomPadding by animateDpAsState(
+                                targetValue = if (isNewSongsReels) 14.dp else 10.dp,
+                                animationSpec = tween(durationMillis = if (animationsEnabled) 220 else 0),
+                                label = "floating_bar_bottom_padding"
+                            )
+
                             // For You Tab: Floating Frosted Section Bar above Mini Player
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = isForYouLandedCompletely,
@@ -543,8 +996,10 @@ fun MainScreen(
                                 ForYouFloatingSectionBar(
                                     selectedSection = selectedForYouSection,
                                     onSectionSelected = { selectedForYouSection = it },
+                                    availableSections = availableForYouSections,
+                                    swipeProgressProvider = { forYouSwipeProgressState.value },
                                     isGlassmorphism = isGlassmorphism,
-                                    modifier = Modifier.padding(bottom = 10.dp)
+                                    modifier = Modifier.padding(bottom = floatingBarBottomPadding)
                                 )
                             }
 
@@ -713,567 +1168,293 @@ fun MainScreen(
                         }
 
                         val miniPlayerState by viewModel.miniPlayerPlaybackState.collectAsState()
-                        BottomNavigationControlBar(
-                            hasActiveTrack = hasActiveTrack,
-                            onSearchClick = { viewModel.openSearch() },
-                            miniPlayerState = miniPlayerState,
-                            onTogglePlayPause = { viewModel.togglePlayPause() },
-                            onNext = { viewModel.nextTrack() },
-                            onPrevious = { viewModel.previousTrack() },
-                            onOpenFullPlayer = { viewModel.openFullPlayer() },
-                            onTripleTapNowPlaying = {
-                                viewModel.closeFullPlayer()
-                                viewModel.stopSong()
-                            },
-                            isGlassmorphism = isGlassmorphism
-                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !isNewSongsReels,
+                            enter = expandVertically(
+                                expandFrom = Alignment.Top,
+                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                            ) + slideInVertically(
+                                initialOffsetY = { it },
+                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                            ) + fadeIn(tween(if (animationsEnabled) 180 else 0)),
+                            exit = shrinkVertically(
+                                shrinkTowards = Alignment.Top,
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                            ) + slideOutVertically(
+                                targetOffsetY = { it },
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                            ) + fadeOut(tween(if (animationsEnabled) 140 else 0))
+                        ) {
+                            BottomNavigationControlBar(
+                                hasActiveTrack = hasActiveTrack,
+                                onSearchClick = { viewModel.openSearch() },
+                                miniPlayerState = miniPlayerState,
+                                onTogglePlayPause = { viewModel.togglePlayPause() },
+                                onNext = { viewModel.nextTrack() },
+                                onPrevious = { viewModel.previousTrack() },
+                                onOpenFullPlayer = { viewModel.openFullPlayer() },
+                                onTripleTapNowPlaying = {
+                                    viewModel.closeFullPlayer()
+                                    viewModel.stopSong()
+                                },
+                                isGlassmorphism = isGlassmorphism
+                            )
+                        }
                     }
                 }
             }
-            }
-        }
-    ) { _ ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .haze(state = hazeState)
-        ) {
-            AnimatedContent(
-                targetState = currentScreen,
-                transitionSpec = {
-                    if (targetState == ScreenState.SEARCH) {
-                        (slideInVertically(
-                            initialOffsetY = { (it * 0.25f).toInt() },
-                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 1000f)
-                        ) + fadeIn(tween(120))) togetherWith (fadeOut(tween(80)))
-                    } else if (initialState == ScreenState.SEARCH) {
-                        (fadeIn(tween(80))) togetherWith (slideOutVertically(
-                            targetOffsetY = { (it * 0.25f).toInt() },
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 1000f)
-                        ) + fadeOut(tween(100)))
-                    } else if (targetState.ordinal > initialState.ordinal) {
-                        slideInHorizontally { it } togetherWith slideOutHorizontally { -it }
-                    } else {
-                        slideInHorizontally { -it } togetherWith slideOutHorizontally { it }
-                    }
-                },
-                label = "screen_transition"
-            ) { screen ->
-                when (screen) {
-                    ScreenState.HOME -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            // Main toggleable screens: For You <-> Local (swiping inside For You switches sections)
-                            AnimatedContent(
-                                targetState = isLocalMode,
-                                transitionSpec = {
-                                    if (animationsEnabled) {
-                                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                                    } else {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    }
-                                },
-                                label = "home_mode_toggle",
-                                modifier = Modifier.fillMaxSize()
-                            ) { localActive ->
-                                if (!localActive) {
-                                    val lovedTrackIds = remember(playlists) {
-                                        playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
-                                            ?.tracks?.map { it.id }?.toSet() ?: emptySet()
-                                    }
-                                    ForYouTab(
-                                        suggestedListState = suggestedListState,
-                                        recentListState = recentListState,
-                                        playlistsListState = playlistsListState,
-                                        recentlyPlayed = recentlyPlayed,
-                                        favoriteArtists = favoriteArtists,
-                                        playlists = playlists,
-                                        suggestedPlaylists = suggestedPlaylists,
-                                        exploreGenrePlaylists = exploreGenrePlaylists,
-                                        suggestedSongs = suggestedSongs,
-                                        isLoadingMoreSuggestedSongs = isLoadingMoreSuggestedSongs,
-                                        onLoadMoreSuggestedSongs = { viewModel.loadMoreSuggestedSongs() },
-                                        isSuggestedPlaylistsLoading = isSuggestedPlaylistsLoading,
-                                        selectedSection = selectedForYouSection,
-                                        onSectionSelected = { selectedForYouSection = it },
-                                        animatedArtworkUrls = animatedArtworkUrls,
-                                        lovedTrackIds = lovedTrackIds,
-                                        playingTrackId = currentPlayingTrackId,
-                                        isPlaying = isCurrentTrackPlaying,
-                                        isOffline = isOffline,
-                                        isTrackDownloaded = { viewModel.isSongDownloaded(it) },
-                                        onGoToDownloads = {
-                                            viewModel.setTab(1)
-                                            viewModel.setLocalFormatFilter("DOWNLOADED")
-                                        },
-                                        onSearchClick = { viewModel.openSearch() },
-                                        onSeeAllRecentlyPlayed = { viewModel.openRecentlyPlayed() },
-                                        onManageFavoriteArtists = { isAddFavoriteArtistSheetOpen = true },
-                                        onCreatePlaylistClick = { viewModel.openNewPlaylistSheet() },
-                                        onImportPlaylistClick = { isImportPlaylistDialogOpen = true },
-                                        onArtistClick = { viewModel.startArtistRadio(it) },
-                                        loadingArtistRadioId = loadingArtistRadioId,
-                                        onPlaylistClick = { viewModel.selectPlaylist(it) },
-                                        onPlayPlaylistDirect = { playlist -> viewModel.playAllFromPlaylist(playlist) },
-                                        onSongClick = { track, list -> viewModel.playTrack(track, list) },
-                                        onSongLongClick = { viewModel.openSongMenu(it) },
-                                        onToggleLove = { viewModel.toggleLoveTrack(it) },
-                                        onShareTrack = { track ->
-                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                if (track.isLocal) {
-                                                    putExtra(Intent.EXTRA_TEXT, "Listening to ${track.title} by ${track.artist}")
-                                                } else {
-                                                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${track.id}")
-                                                }
-                                            }
-                                            context.startActivity(Intent.createChooser(sendIntent, null))
-                                        },
-                                        onAddTrackToPlaylist = { viewModel.openExistingPlaylistSheet(it) }
-                                    )
-                                } else {
-                                    LocalTab(
-                                        listState = localListState,
-                                        allTracks = localTracks,
-                                        filteredTracks = filteredLocalTracks,
-                                        isLoading = isLocalLoading,
-                                        selectedFilter = localFilter,
-                                        playingTrackId = currentPlayingTrackId,
-                                        isPlaying = isCurrentTrackPlaying,
-                                        isTrackDownloaded = { viewModel.isSongDownloaded(it) },
-                                        totalDownloadStorage = totalDownloadStorage,
-                                        onFilterSelect = { viewModel.setLocalFormatFilter(it) },
-                                        onRefresh = { viewModel.loadLocalTracks() },
-                                        onFilesPicked = { viewModel.onFilesPicked(it) },
-                                        onTrackSelect = { track, list -> viewModel.playTrack(track, list) },
-                                        onTrackLongClick = { viewModel.openSongMenu(it) }
-                                    )
-                                }
-                            }
 
-                            // Smooth gradient overlay in the top section (appears only when user starts scrolling)
-                            val bg = if (isGlassmorphism) Color.Black else MaterialTheme.colorScheme.background
-                            val topGradientBrush = Brush.verticalGradient(
-                                0.0f to bg,
-                                0.35f to bg,
-                                0.58f to bg.copy(alpha = 0.92f),
-                                0.80f to bg.copy(alpha = 0.52f),
-                                1.0f to Color.Transparent
+            // Home Top Floating Header (frosted glass matching MiniPlayer, slides up/down like bottom bar)
+            val showTopBar = currentScreen == ScreenState.HOME && !isFullPlayerOpen && !isNewPlaylistSheetOpen
+            AnimatedVisibility(
+                visible = showTopBar,
+                enter = slideInVertically(
+                    initialOffsetY = { -it },
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                ) + fadeIn(animationSpec = tween(160)),
+                exit = slideOutVertically(
+                    targetOffsetY = { -it },
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                ) + fadeOut(animationSpec = tween(140)),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    val topFrostedBorder = themedGlassBorder(appTheme)
+                    val topFrostedSheen = if (appTheme == AppTheme.AQUA || appTheme == AppTheme.KENJI) {
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.12f)
                             )
-                            AnimatedVisibility(
-                                visible = isTopScrolled,
-                                enter = fadeIn(tween(250)),
-                                exit = fadeOut(tween(200)),
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            ) {
+                        )
+                    }
+
+                    // Subtle ambient top black gradient behind top controls
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Black.copy(alpha = 0.56f),
+                                    0.55f to Color.Black.copy(alpha = 0.24f),
+                                    1.0f to Color.Transparent
+                                )
+                            )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        // Title Pill Toggle: "For You" <-> "Local" with MiniPlayer frosted glass
+                        val titlePillShape = RoundedCornerShape(30.dp)
+                        Surface(
+                            shape = titlePillShape,
+                            color = Color.Transparent,
+                            border = topFrostedBorder,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 10.dp,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .align(Alignment.CenterStart)
+                                .clip(titlePillShape)
+                                .frostedGlassBlur(
+                                    hazeState = hazeState,
+                                    tintColor = Color(0x7818181C),
+                                    blurRadius = 24.dp
+                                )
+                                .clickable { viewModel.setTab(if (isLocalMode) 0 else 1) }
+                        ) {
+                            Box(modifier = Modifier.height(48.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp)
-                                        .background(topGradientBrush)
+                                        .matchParentSize()
+                                        .background(topFrostedSheen)
                                 )
-                            }
-
-                            // Top Floating Header: Title Pill on the left, Offline Cloud Icon in the center, Dots & Profile Pill on the right
-                            val glassBorder = BorderStroke(
-                                1.dp,
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.45f),
-                                        Color.White.copy(alpha = 0.12f),
-                                        Color.White.copy(alpha = 0.32f)
-                                    )
-                                )
-                            )
-
-                            val surfaceColor = if (isGlassmorphism) {
-                                Color(0x3D1A1A1A)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
-                            }
-
-                            val borderStroke = if (isGlassmorphism) {
-                                glassBorder
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.TopCenter)
-                                    .statusBarsPadding()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                // Title Pill Toggle: "For You" <-> "Local" on tap
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = surfaceColor,
-                                    border = borderStroke,
-                                    tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
-                                    shadowElevation = if (isGlassmorphism) 8.dp else 4.dp,
+                                Row(
                                     modifier = Modifier
-                                        .height(48.dp)
-                                        .align(Alignment.CenterStart)
-                                        .clip(RoundedCornerShape(28.dp))
-                                        .clickable { viewModel.setTab(if (isLocalMode) 0 else 1) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(
-                                            start = if (appTheme == AppTheme.AQUA) 0.dp else 18.dp,
-                                            end = 18.dp
+                                        .align(Alignment.Center)
+                                        .padding(
+                                            start = if (appTheme == AppTheme.AQUA || appTheme == AppTheme.KENJI) 0.dp else 14.dp,
+                                            end = 14.dp
                                         ),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (appTheme == AppTheme.AQUA) {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.aqua_tab_winking),
-                                                contentDescription = null,
-                                                modifier = Modifier
-                                                    .height(48.dp)
-                                                    .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)),
-                                                contentScale = ContentScale.FillHeight
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                        }
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (appTheme == AppTheme.AQUA) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.aqua_tab_winking),
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp)),
+                                            contentScale = ContentScale.FillHeight
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    } else if (appTheme == AppTheme.KENJI) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.kenji_tab_peeking),
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp)),
+                                            contentScale = ContentScale.FillHeight
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
 
-                                        AnimatedContent(
-                                            targetState = if (isLocalMode) "Local" else "For You",
-                                            transitionSpec = {
-                                                if (animationsEnabled) {
-                                                    (fadeIn() + slideInVertically { -it / 2 }) togetherWith
-                                                            (fadeOut() + slideOutVertically { it / 2 })
-                                                } else {
-                                                    EnterTransition.None togetherWith ExitTransition.None
-                                                }
-                                            },
-                                            label = "active_screen_title"
-                                        ) { title ->
+                                    AnimatedContent(
+                                        targetState = isLocalMode,
+                                        transitionSpec = {
+                                            if (animationsEnabled) {
+                                                (fadeIn() + slideInVertically { -it / 2 }) togetherWith
+                                                    (fadeOut() + slideOutVertically { it / 2 })
+                                            } else {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            }
+                                        },
+                                        label = "active_screen_title"
+                                    ) { localActive ->
+                                        if (localActive) {
                                             Text(
-                                                text = title,
+                                                text = "Local",
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White
                                             )
-                                        }
-                                    }
-                                }
-
-                                // Offline Indicator Icon in the top center between the page indicator text and the page indicator pill
-                                AnimatedVisibility(
-                                    visible = isOffline,
-                                    enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f),
-                                    exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f),
-                                    modifier = Modifier.align(Alignment.Center)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = surfaceColor,
-                                        border = borderStroke,
-                                        tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
-                                        shadowElevation = if (isGlassmorphism) 8.dp else 4.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.CloudOff,
-                                                contentDescription = "Device is offline",
-                                                tint = if (isGlassmorphism) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Page indicator dots & Profile pill (with glassmorphism and matching search pill styling)
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = surfaceColor,
-                                    border = borderStroke,
-                                    tonalElevation = if (isGlassmorphism) 0.dp else 3.dp,
-                                    shadowElevation = if (isGlassmorphism) 8.dp else 4.dp,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .align(Alignment.CenterEnd)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 14.dp, end = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        homeModes.indices.forEach { index ->
-                                            val isSelected = (if (isLocalMode) 1 else 0) == index
-                                            Box(
+                                        } else {
+                                            Text(
+                                                text = "musesick",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = GoogleSansFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 18.sp,
+                                                    letterSpacing = (-0.31).sp
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1,
                                                 modifier = Modifier
-                                                    .height(5.dp)
-                                                    .width(if (isSelected) 18.dp else 6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (isSelected) MaterialTheme.colorScheme.primary
-                                                        else (if (isGlassmorphism) Color.White.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                                    )
-                                                    .clickable { viewModel.setTab(index) }
+                                                    .onGloballyPositioned { coords ->
+                                                        topWordmarkBounds = coords.boundsInRoot()
+                                                    }
+                                                    .graphicsLayer {
+                                                        alpha = if (showLaunchSplash) 0f else 1f
+                                                    }
                                             )
-                                        }
-
-                                        Spacer(modifier = Modifier.width(4.dp))
-
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(if (isGlassmorphism) Color(0x33FFFFFF) else MaterialTheme.colorScheme.surfaceVariant)
-                                                .clickable { viewModel.openSettings() },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            val profileAvatar = userProfile.avatarPath
-                                            if (!profileAvatar.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = File(profileAvatar),
-                                                    contentDescription = userProfile.name,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Default.Person,
-                                                    contentDescription = "Profile",
-                                                    tint = if (isGlassmorphism) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    ScreenState.ARTIST_DETAIL -> {
-                        selectedArtist?.let { artist ->
-                            ArtistDetailScreen(
-                                artist = artist,
-                                albums = artistAlbums,
-                                songs = artistSongs,
-                                isLoading = isArtistLoading,
-                                playingTrackId = currentPlayingTrackId,
-                                isPlaying = isCurrentTrackPlaying,
-                                onBack = { viewModel.navigateBack() },
-                                onAlbumClick = { viewModel.selectAlbum(it) },
-                                onSongClick = { track, list -> viewModel.playTrack(track, list) },
-                                onSongLongClick = { viewModel.openSongMenu(it) },
-                                onSeeMoreSongs = { viewModel.openArtistSongsList() },
-                                onPlay = { viewModel.playArtist(artist, shuffle = false) },
-                                onShufflePlay = { viewModel.playArtist(artist, shuffle = true) },
-                                isFavorite = favoriteArtists.any { it.id == artist.id },
-                                onToggleFavorite = { viewModel.toggleFavoriteArtist(artist) },
-                                onBottomReachedChanged = { isDetailScrolledToBottom = it }
-                            )
-                        }
-                    }
-                    ScreenState.ALBUM_DETAIL -> {
-                        selectedAlbum?.let { album ->
-                            AlbumDetailScreen(
-                                album = album,
-                                tracks = albumTracks,
-                                isLoading = isAlbumLoading,
-                                playingTrackId = currentPlayingTrackId,
-                                isPlaying = isCurrentTrackPlaying,
-                                onBack = { viewModel.navigateBack() },
-                                onTrackClick = { track, list -> viewModel.playTrack(track, list) },
-                                onTrackLongClick = { viewModel.openSongMenu(it) },
-                                onBottomReachedChanged = { isDetailScrolledToBottom = it }
-                            )
-                        }
-                    }
-                    ScreenState.PLAYLIST_DETAIL -> {
-                        selectedPlaylist?.let { playlist ->
-                            PlaylistDetailScreen(
-                                playlist = playlist,
-                                playingTrackId = currentPlayingTrackId,
-                                onBack = { viewModel.navigateBack() },
-                                onTrackClick = { track, _ -> viewModel.playPlaylistTrack(playlist, track) },
-                                onTrackLongClick = { viewModel.openSongMenu(it) },
-                                onPlayAll = { _ -> viewModel.playAllFromPlaylist(playlist) },
-                                onShuffleAll = { _ -> viewModel.shuffleAllFromPlaylist(playlist) },
-                                onRemoveTrack = { track -> viewModel.removeTrackFromPlaylist(playlist.id, track.id) },
-                                onDeletePlaylist = { viewModel.deletePlaylist(playlist.id) },
-                                onExportLocally = {
-                                    val json = viewModel.exportPlaylistAsJson(playlist)
-                                    pendingExportJson = json
-                                    pendingExportTitle = playlist.title
-                                    saveFileLauncher.launch("${playlist.title}.json")
-                                },
-                                onExportShare = {
-                                    val json = viewModel.exportPlaylistAsJson(playlist)
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/json"
-                                        putExtra(Intent.EXTRA_TEXT, json)
-                                        putExtra(Intent.EXTRA_SUBJECT, "Musesick Playlist: ${playlist.title}")
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share playlist via..."))
-                                },
-                                onReorderTracks = { from, to ->
-                                    viewModel.reorderTracksInPlaylist(playlist.id, from, to)
-                                },
-                                onUpdateTracks = { newTracks ->
-                                    viewModel.updatePlaylistTracks(playlist.id, newTracks)
-                                },
-                                isTrackDownloaded = { viewModel.isSongDownloaded(it.id) },
-                                onEditPlaylist = {
-                                    editingPlaylist = playlist
-                                },
-                                onBottomReachedChanged = { isDetailScrolledToBottom = it }
-                            )
-                        }
-                    }
-                    ScreenState.ARTIST_MANAGER -> {
-                        ArtistSearchScreen(
-                            artists = artists,
-                            searchQuery = artistSearchQuery,
-                            searchResults = artistSearchResults,
-                            isSearching = isArtistSearching,
-                            onSearchQueryChange = { viewModel.onArtistSearchQueryChanged(it) },
-                            onAddArtist = { artist ->
-                                viewModel.addArtist(artist)
-                                Toast.makeText(context, "Added ${artist.name} to Home", Toast.LENGTH_SHORT).show()
-                            },
-                            onRemoveArtist = { artist ->
-                                viewModel.removeArtist(artist)
-                                Toast.makeText(context, "Removed ${artist.name}", Toast.LENGTH_SHORT).show()
-                            },
-                            onToggleVisibility = { artist -> viewModel.toggleArtistVisibility(artist) },
-                            onResetDefaults = {
-                                viewModel.resetArtistsToDefault()
-                                Toast.makeText(context, "Restored default artists", Toast.LENGTH_SHORT).show()
-                            },
-                            onBack = { viewModel.closeArtistManager() }
-                        )
-                    }
-                    ScreenState.ARTIST_TRACK_LIST -> {
-                        selectedArtist?.let { artist ->
-                            ArtistTrackListScreen(
-                                artist = artist,
-                                trackListType = artistTrackListType,
-                                tracks = allArtistTracks,
-                                isLoading = isAllTracksLoading,
-                                playingTrackId = currentPlayingTrackId,
-                                isPlaying = isCurrentTrackPlaying,
-                                onBack = { viewModel.navigateBack() },
-                                onTrackClick = { track, list -> viewModel.playTrack(track, list) },
-                                onTrackLongClick = { viewModel.openSongMenu(it) },
-                                onPlayAll = { tracks -> viewModel.playAll(tracks) },
-                                onShuffleAll = { tracks -> viewModel.shuffleAll(tracks) },
-                                isTrackDownloaded = { viewModel.isSongDownloaded(it) },
-                                onBottomReachedChanged = { isDetailScrolledToBottom = it }
-                            )
-                        }
-                    }
-                    ScreenState.SEARCH -> {
-                        SearchScreen(
-                            searchQuery = searchQuery,
-                            searchResult = searchResult,
-                            recentSearches = recentSearches,
-                            isLoading = isSearchLoading,
-                            playingTrackId = currentPlayingTrackId,
-                            isPlaying = isCurrentTrackPlaying,
-                            onSearchQueryChange = { viewModel.onSearchQueryChanged(it) },
-                            onAddRecentSearch = { viewModel.addRecentSearch(it) },
-                            onRemoveRecentSearch = { viewModel.removeRecentSearch(it) },
-                            onClearRecentSearches = { viewModel.clearRecentSearches() },
-                            onArtistClick = { viewModel.selectArtist(it) },
-                            onAlbumClick = { viewModel.selectAlbum(it) },
-                            onSongClick = { track, list -> viewModel.playTrack(track, list) },
-                            onSongLongClick = { viewModel.openSongMenu(it) },
-                            onBack = { viewModel.navigateBack() },
-                            isTrackDownloaded = { viewModel.isSongDownloaded(it) },
-                            appTheme = appTheme
-                        )
-                    }
-                    ScreenState.RECENTLY_PLAYED -> {
-                        RecentlyPlayedScreen(
-                            tracks = recentlyPlayed,
-                            playingTrackId = currentPlayingTrackId,
-                            isPlaying = isCurrentTrackPlaying,
-                            onBack = { viewModel.navigateBack() },
-                            onTrackClick = { track, list -> viewModel.playTrack(track, list) },
-                            onTrackLongClick = { viewModel.openSongMenu(it) },
-                            onPlayAll = { tracks -> viewModel.playAll(tracks) },
-                            onShuffleAll = { tracks -> viewModel.shuffleAll(tracks) },
-                            onClearAll = {
-                                viewModel.clearRecentlyPlayed()
-                                Toast.makeText(context, "Recently played cleared", Toast.LENGTH_SHORT).show()
-                            },
-                            appTheme = appTheme,
-                            onBottomReachedChanged = { isDetailScrolledToBottom = it }
-                        )
-                    }
-                    ScreenState.SETTINGS -> {
-                        SettingsScreen(
-                            currentVersion = viewModel.currentAppVersion,
-                            appTheme = appTheme,
-                            appThemeVariant = appThemeVariant,
-                            customAccentColor = customAccentColor,
-                            isCheckingUpdate = isCheckingUpdate,
-                            userProfile = userProfile,
-                            onOpenEditProfile = { viewModel.openEditProfile() },
-                            ytAccountInfo = ytAccountInfo,
-                            isSyncingYtAccount = isSyncingYtAccount,
-                            autoSyncInterval = autoSyncInterval,
-                            onLoginYtMusic = { isYtLoginDialogOpen = true },
-                            onSyncYtMusic = { viewModel.refreshYtAccountAndPlaylists(silent = false) },
-                            onLogoutYtMusic = { viewModel.logoutYtMusic() },
-                            onOpenAutoSync = { viewModel.openAutoSyncSettings() },
-                            animationsEnabled = animationsEnabled,
-                            onToggleAnimations = { viewModel.setAnimationsEnabled(it) },
-                            onBack = { viewModel.navigateBack() },
-                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
-                            onOpenAppTheme = { viewModel.openAppThemeSettings() }
-                        )
-                    }
-                    ScreenState.SETTINGS_AUTO_SYNC -> {
-                        SettingsAutoSyncScreen(
-                            selectedInterval = autoSyncInterval,
-                            isSyncing = isSyncingYtAccount,
-                            isLoggedIn = ytAccountInfo != null,
-                            onSelectInterval = { viewModel.setAutoSyncInterval(it) },
-                            onSyncNow = {
-                                if (ytAccountInfo != null) {
-                                    viewModel.refreshYtAccountAndPlaylists(silent = false)
-                                } else {
-                                    isYtLoginDialogOpen = true
+
+                        // Offline Indicator Icon in the top center with MiniPlayer frosted glass
+                        AnimatedVisibility(
+                            visible = isOffline,
+                            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f),
+                            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                border = topFrostedBorder,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 10.dp,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .frostedGlassBlur(
+                                        hazeState = hazeState,
+                                        tintColor = Color(0x7818181C),
+                                        blurRadius = 24.dp
+                                    )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(topFrostedSheen),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudOff,
+                                        contentDescription = "Device is offline",
+                                        tint = Color.White.copy(alpha = 0.95f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            },
-                            onBack = { viewModel.navigateBack() }
-                        )
-                    }
-                    ScreenState.SETTINGS_APP_THEME -> {
-                        SettingsAppThemeScreen(
-                            currentTheme = appTheme,
-                            currentVariant = appThemeVariant,
-                            customAccentColor = customAccentColor,
-                            customThemeImagePath = customThemeImagePath,
-                            onThemeSelected = { theme, variant -> viewModel.setAppTheme(theme, variant) },
-                            onVariantSelected = { viewModel.setAppThemeVariant(it) },
-                            onColorSelected = { viewModel.setCustomAccentColor(it) },
-                            onSelectCustomImage = { viewModel.setCustomThemeImage(it) },
-                            onBack = { viewModel.navigateBack() }
-                        )
-                    }
-                    ScreenState.SETTINGS_EDIT_PROFILE -> {
-                        SettingsEditProfileScreen(
-                            currentProfile = userProfile,
-                            onSaveProfile = { name, avatarUri, removeAvatar ->
-                                viewModel.updateUserProfile(name, avatarUri, removeAvatar)
-                            },
-                            onBack = { viewModel.navigateBack() }
-                        )
+                            }
+                        }
+
+                        // Standalone Profile Button (no page indicator dots) with MiniPlayer frosted glass
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = topFrostedBorder,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 10.dp,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .align(Alignment.CenterEnd)
+                                .clip(CircleShape)
+                                .frostedGlassBlur(
+                                    hazeState = hazeState,
+                                    tintColor = Color(0x7818181C),
+                                    blurRadius = 24.dp
+                                )
+                                .clickable { viewModel.openSettings() }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(topFrostedSheen),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val profileAvatar = userProfile.avatarPath
+                                if (!profileAvatar.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = File(profileAvatar),
+                                        contentDescription = userProfile.name,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else if (appTheme == AppTheme.KENJI) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_kenji_theme),
+                                        contentDescription = "Profile",
+                                        tint = Color.White.copy(alpha = 0.94f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else if (appTheme == AppTheme.AQUA) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_aqua_theme),
+                                        contentDescription = "Profile",
+                                        tint = Color.White.copy(alpha = 0.94f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = "Profile",
+                                        tint = Color.White.copy(alpha = 0.92f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
+        }
     }
 
     // Song Action Context Menu Sheet (Long press)
@@ -1309,7 +1490,11 @@ fun MainScreen(
             onDismiss = { viewModel.closeSongMenu() },
             isCustomImageTheme = isImageBackground,
             customThemeImagePath = customThemeImagePath,
-            customThemeImageRes = if (appTheme == AppTheme.AQUA) aquaBackgroundDrawableRes else null,
+            customThemeImageRes = when (appTheme) {
+                AppTheme.AQUA -> aquaBackgroundDrawableRes
+                AppTheme.KENJI -> R.drawable.kenji_bg
+                else -> null
+            },
             ambientBrush = null
         )
     }
@@ -1330,7 +1515,11 @@ fun MainScreen(
             onDismiss = { viewModel.closeExistingPlaylistSheet() },
             isCustomImageTheme = isImageBackground,
             customThemeImagePath = customThemeImagePath,
-            customThemeImageRes = if (appTheme == AppTheme.AQUA) aquaBackgroundDrawableRes else null,
+            customThemeImageRes = when (appTheme) {
+                AppTheme.AQUA -> aquaBackgroundDrawableRes
+                AppTheme.KENJI -> R.drawable.kenji_bg
+                else -> null
+            },
             ambientBrush = null
         )
     }
@@ -1362,7 +1551,11 @@ fun MainScreen(
             onDismiss = { viewModel.closeNewPlaylistSheet() },
             isCustomImageTheme = isImageBackground,
             customThemeImagePath = customThemeImagePath,
-            customThemeImageRes = if (appTheme == AppTheme.AQUA) aquaBackgroundDrawableRes else null,
+            customThemeImageRes = when (appTheme) {
+                AppTheme.AQUA -> aquaBackgroundDrawableRes
+                AppTheme.KENJI -> R.drawable.kenji_bg
+                else -> null
+            },
             ambientBrush = null
         )
     }
@@ -1380,8 +1573,20 @@ fun MainScreen(
             onDismiss = { editingPlaylist = null },
             isCustomImageTheme = isImageBackground,
             customThemeImagePath = customThemeImagePath,
-            customThemeImageRes = if (appTheme == AppTheme.AQUA) aquaBackgroundDrawableRes else null,
+            customThemeImageRes = when (appTheme) {
+                AppTheme.AQUA -> aquaBackgroundDrawableRes
+                AppTheme.KENJI -> R.drawable.kenji_bg
+                else -> null
+            },
             ambientBrush = null
+        )
+    }
+
+    if (showLaunchSplash) {
+        LaunchTypographySplash(
+            targetWordmarkBounds = if (currentScreen == ScreenState.HOME && !isLocalMode) topWordmarkBounds else null,
+            accentColor = MaterialTheme.colorScheme.primary,
+            onFinished = { showLaunchSplash = false }
         )
     }
 

@@ -5,18 +5,32 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.Coil
+import coil.request.ImageRequest
 import com.wally.musesick.update.AppUpdateInfo
 import com.wally.musesick.update.UpdateManager
 import androidx.compose.ui.graphics.Color
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.model.Album
+import com.wally.musesick.model.AlbumStat
 import com.wally.musesick.model.Artist
 import com.wally.musesick.model.ArtistDetailData
+import com.wally.musesick.model.ArtistStat
 import com.wally.musesick.model.AudioFormat
+import com.wally.musesick.model.DailyListeningBar
+import com.wally.musesick.model.GenreStat
+import com.wally.musesick.model.MusesickStatsUiState
+import com.wally.musesick.model.NewSongReelItem
 import com.wally.musesick.model.PlaybackState
 import com.wally.musesick.model.PlaybackStatus
+import com.wally.musesick.model.RecentSearchItem
+import com.wally.musesick.model.RecentSearchType
+import com.wally.musesick.model.SearchFilter
 import com.wally.musesick.model.SearchResult
+import com.wally.musesick.model.StatsMonthTab
 import com.wally.musesick.model.Track
+import com.wally.musesick.model.TrackStat
+import com.wally.musesick.repository.PlaySessionRecord
 import com.wally.musesick.player.PlayerManager
 import com.wally.musesick.repository.ArtistRepository
 import com.wally.musesick.repository.LocalAudioRepository
@@ -26,6 +40,7 @@ import com.wally.musesick.model.PlayerStyle
 import com.wally.musesick.model.YouTubePlaylistData
 import com.wally.musesick.repository.PlaylistRepository
 import com.wally.musesick.repository.FavoriteArtistsRepository
+import com.wally.musesick.repository.ITunesGenreRepository
 import com.wally.musesick.repository.RecentlyPlayedRepository
 import com.wally.musesick.repository.SearchHistoryRepository
 import com.wally.musesick.repository.SettingsRepository
@@ -47,7 +62,10 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,7 +93,9 @@ enum class ScreenState {
     SETTINGS,
     SETTINGS_APP_THEME,
     SETTINGS_AUTO_SYNC,
-    SETTINGS_EDIT_PROFILE
+    SETTINGS_PROFILE_MENU,
+    SETTINGS_EDIT_PROFILE,
+    SETTINGS_STATS
 }
 
 enum class ArtistTrackListType {
@@ -95,6 +115,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = SettingsRepository(application)
     private val playCountRepository = PlayCountRepository(application)
     private val suggestedPlaylistsRepository = SuggestedPlaylistsRepository(application, ytRepository, playCountRepository)
+    private val iTunesGenreRepository = ITunesGenreRepository()
     private val lyricsRepository = LyricsRepository(java.io.File(application.cacheDir, "lyrics_cache"))
     private val animatedArtworkRepository = AnimatedArtworkRepository(application)
     private val updateManager = UpdateManager()
@@ -154,6 +175,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _animationsEnabled = MutableStateFlow(settingsRepository.isAnimationsEnabled())
     val animationsEnabled: StateFlow<Boolean> = _animationsEnabled.asStateFlow()
 
+    private val _suggestedSongsEnabled = MutableStateFlow(settingsRepository.isSuggestedSongsEnabled())
+    val suggestedSongsEnabled: StateFlow<Boolean> = _suggestedSongsEnabled.asStateFlow()
+
     private val _loadingArtistRadioId = MutableStateFlow<String?>(null)
     val loadingArtistRadioId: StateFlow<String?> = _loadingArtistRadioId.asStateFlow()
     private var artistRadioJob: Job? = null
@@ -168,15 +192,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _exploreGenrePlaylists = MutableStateFlow<List<Playlist>>(emptyList())
     val exploreGenrePlaylists: StateFlow<List<Playlist>> = _exploreGenrePlaylists.asStateFlow()
 
-    private val _suggestedSongs = MutableStateFlow<List<Track>>(emptyList())
-    val suggestedSongs: StateFlow<List<Track>> = _suggestedSongs.asStateFlow()
+    private val _browseCategoryCovers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val browseCategoryCovers: StateFlow<Map<String, String>> = _browseCategoryCovers.asStateFlow()
 
-    private val _isLoadingMoreSuggestedSongs = MutableStateFlow(false)
-    val isLoadingMoreSuggestedSongs: StateFlow<Boolean> = _isLoadingMoreSuggestedSongs.asStateFlow()
-    private var suggestedSongsPage = 0
+    private val _suggestedAlbums = MutableStateFlow<List<Album>>(emptyList())
+    val suggestedAlbums: StateFlow<List<Album>> = _suggestedAlbums.asStateFlow()
+
+    private val _isLoadingMoreSuggestedAlbums = MutableStateFlow(false)
+    val isLoadingMoreSuggestedAlbums: StateFlow<Boolean> = _isLoadingMoreSuggestedAlbums.asStateFlow()
+    private var suggestedAlbumsPage = 0
 
     private val _isSuggestedPlaylistsLoading = MutableStateFlow(false)
     val isSuggestedPlaylistsLoading: StateFlow<Boolean> = _isSuggestedPlaylistsLoading.asStateFlow()
+
+    // New Songs Reels State
+    private val _newSongReels = MutableStateFlow<List<NewSongReelItem>>(emptyList())
+    val newSongReels: StateFlow<List<NewSongReelItem>> = _newSongReels.asStateFlow()
+
+    private val _isNewSongsLoading = MutableStateFlow(false)
+    val isNewSongsLoading: StateFlow<Boolean> = _isNewSongsLoading.asStateFlow()
+
+    private val _isLoadingMoreNewSongs = MutableStateFlow(false)
+    val isLoadingMoreNewSongs: StateFlow<Boolean> = _isLoadingMoreNewSongs.asStateFlow()
+
+    private var newSongsPage = 0
+    private val resolvingReelKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val resolvedReelCache = ConcurrentHashMap<String, NewSongReelItem>()
 
     // Recently Played State
     private val _recentlyPlayed = MutableStateFlow<List<Track>>(emptyList())
@@ -186,9 +227,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _favoriteArtists = MutableStateFlow<List<Artist>>(emptyList())
     val favoriteArtists: StateFlow<List<Artist>> = _favoriteArtists.asStateFlow()
 
-    // Recent Searches State (Last 20)
-    private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
-    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+    // Recent Searches State (Last 20 rich items)
+    private val _recentSearches = MutableStateFlow<List<RecentSearchItem>>(emptyList())
+    val recentSearches: StateFlow<List<RecentSearchItem>> = _recentSearches.asStateFlow()
 
     // In-App Update State
     private val _isCheckingUpdate = MutableStateFlow(false)
@@ -340,6 +381,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchResult = MutableStateFlow(SearchResult())
     val searchResult: StateFlow<SearchResult> = _searchResult.asStateFlow()
 
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = _searchSuggestions.asStateFlow()
+
+    private val _searchFilter = MutableStateFlow(SearchFilter.ALL)
+    val searchFilter: StateFlow<SearchFilter> = _searchFilter.asStateFlow()
+
     private val _isSearchLoading = MutableStateFlow(false)
     val isSearchLoading: StateFlow<Boolean> = _isSearchLoading.asStateFlow()
 
@@ -371,6 +418,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _userProfile = MutableStateFlow(settingsRepository.getUserProfile())
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
+    // Musesick Listening Stats (Sound Capsule) State
+    private val _musesickStats = MutableStateFlow(MusesickStatsUiState())
+    val musesickStats: StateFlow<MusesickStatsUiState> = _musesickStats.asStateFlow()
+
     // Playlist Link Import State
     private val _isImportingPlaylist = MutableStateFlow(false)
     val isImportingPlaylist: StateFlow<Boolean> = _isImportingPlaylist.asStateFlow()
@@ -397,6 +448,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val lastPlaylistSyncTime: StateFlow<Long> = _lastPlaylistSyncTime.asStateFlow()
 
     private var searchJob: Job? = null
+    private var suggestionsJob: Job? = null
+    private var detailReturnScreen: ScreenState? = null
 
     private fun isNetworkConnected(): Boolean {
         return try {
@@ -440,7 +493,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadRecentlyPlayed()
         loadFavoriteArtists()
         loadRecentSearches()
+        loadBrowseCategoryCovers()
         observePlaybackForRecentHistory()
+        observePlaybackForListeningTime()
         observePlaybackForLyrics()
         observeRecentlyPlayedForAnimatedArt()
         if (!ytRepository.cookie.isNullOrBlank()) {
@@ -671,8 +726,565 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Offline User Profile Actions ---
+    fun openProfileMenu() {
+        _currentScreen.value = ScreenState.SETTINGS_PROFILE_MENU
+    }
+
     fun openEditProfile() {
         _currentScreen.value = ScreenState.SETTINGS_EDIT_PROFILE
+    }
+
+    fun openMusesickStats() {
+        _currentScreen.value = ScreenState.SETTINGS_STATS
+        val cal = java.util.Calendar.getInstance()
+        val year = _musesickStats.value.selectedYear ?: cal.get(java.util.Calendar.YEAR)
+        val month = if (_musesickStats.value.availableYears.isEmpty()) {
+            cal.get(java.util.Calendar.MONTH)
+        } else {
+            _musesickStats.value.selectedMonthIndex
+        }
+        refreshMusesickStats(year = year, monthIndex = month)
+    }
+
+    fun selectStatsYear(year: Int?) {
+        val cal = java.util.Calendar.getInstance()
+        val curYear = cal.get(java.util.Calendar.YEAR)
+        val newMonth = when {
+            year == null -> null
+            year == curYear -> _musesickStats.value.selectedMonthIndex?.coerceAtMost(cal.get(java.util.Calendar.MONTH))
+                ?: cal.get(java.util.Calendar.MONTH)
+            else -> _musesickStats.value.selectedMonthIndex ?: 11
+        }
+        refreshMusesickStats(year = year, monthIndex = newMonth)
+    }
+
+    fun selectStatsMonth(monthIndex: Int?) {
+        val curYear = _musesickStats.value.selectedYear ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        refreshMusesickStats(year = curYear, monthIndex = monthIndex)
+    }
+
+    fun clearListeningStats() {
+        viewModelScope.launch {
+            playCountRepository.clearCounts()
+            refreshMusesickStats(
+                year = _musesickStats.value.selectedYear,
+                monthIndex = _musesickStats.value.selectedMonthIndex
+            )
+            _updateToastMessage.value = "Listening stats cleared"
+        }
+    }
+
+    private var statsEnrichmentJob: Job? = null
+
+    fun refreshMusesickStats(
+        year: Int? = _musesickStats.value.selectedYear,
+        monthIndex: Int? = _musesickStats.value.selectedMonthIndex
+    ) {
+        statsEnrichmentJob?.cancel()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val cachedOnly = _musesickStats.value.availableYears.isEmpty()
+            if (cachedOnly) {
+                _musesickStats.value = _musesickStats.value.copy(
+                    selectedYear = year,
+                    selectedMonthIndex = monthIndex,
+                    isLoading = true
+                )
+            }
+            // Pass 1: Instant computation using local files + cached genres/albums (zero network delay)
+            val fastResult = withContext(Dispatchers.IO) {
+                computeMusesickStats(year, monthIndex, allowNetwork = false)
+            }
+            _musesickStats.value = fastResult
+
+            // Pass 2: Silently enrich any missing artist genres or track albums in background
+            if (!_isOffline.value) {
+                statsEnrichmentJob = launch(coroutineExceptionHandler) {
+                    val enriched = withContext(Dispatchers.IO) {
+                        computeMusesickStats(year, monthIndex, allowNetwork = true)
+                    }
+                    if (enriched != fastResult &&
+                        _musesickStats.value.selectedYear == year &&
+                        _musesickStats.value.selectedMonthIndex == monthIndex
+                    ) {
+                        _musesickStats.value = enriched
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildAppleMonthTabs(selectedYear: Int?, nowMs: Long): List<StatsMonthTab> {
+        if (selectedYear == null) return emptyList()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        val currentYear = cal.get(java.util.Calendar.YEAR)
+        val maxMonth = if (selectedYear == currentYear) cal.get(java.util.Calendar.MONTH) else 11
+        val shortNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec")
+        val fullNames = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+        val tabs = mutableListOf<StatsMonthTab>()
+        for (m in 0..maxMonth) {
+            tabs.add(
+                StatsMonthTab(
+                    monthIndex = m,
+                    shortLabel = shortNames[m],
+                    fullName = fullNames[m]
+                )
+            )
+        }
+        tabs.add(
+            StatsMonthTab(
+                monthIndex = null,
+                shortLabel = "Year",
+                fullName = "$selectedYear"
+            )
+        )
+        return tabs
+    }
+
+    private suspend fun computeMusesickStats(
+        reqYear: Int?,
+        reqMonthIndex: Int?,
+        allowNetwork: Boolean = false
+    ): MusesickStatsUiState {
+        val allSessions = playCountRepository.getAllSessions()
+        val allRecords = playCountRepository.getAllPlayRecords()
+        val now = System.currentTimeMillis()
+        val calNow = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val curYear = calNow.get(java.util.Calendar.YEAR)
+        val curMonth = calNow.get(java.util.Calendar.MONTH)
+
+        // If user has legacy play_counts.json data before session logging began, synthesize baseline sessions
+        val effectiveSessions: List<PlaySessionRecord> = if (allSessions.isEmpty() && allRecords.isNotEmpty()) {
+            allRecords.map { rec ->
+                val estDuration = if (rec.totalListenedMs > 0L) rec.totalListenedMs
+                else (rec.durationMs.takeIf { it > 0L } ?: 180_000L) * rec.playCount
+                PlaySessionRecord(
+                    trackId = rec.trackId,
+                    title = rec.title,
+                    artist = rec.artist.ifBlank { "Unknown Artist" },
+                    durationMs = rec.durationMs,
+                    thumbnailUrl = rec.thumbnailUrl,
+                    listenedMs = estDuration,
+                    playCount = rec.playCount,
+                    timestampMs = rec.lastPlayedAt.takeIf { it > 0L } ?: now
+                )
+            }
+        } else {
+            allSessions
+        }
+
+        val cal = java.util.Calendar.getInstance()
+        val sessionYears = effectiveSessions.map { s ->
+            cal.timeInMillis = s.timestampMs
+            cal.get(java.util.Calendar.YEAR)
+        }.toMutableSet().apply { add(curYear) }
+        val availableYears = sessionYears.sortedDescending()
+
+        val selectedYear = reqYear
+        val monthTabs = buildAppleMonthTabs(selectedYear, now)
+        val selectedMonth = if (selectedYear == null) {
+            null
+        } else if (reqMonthIndex == null && monthTabs.any { it.monthIndex == null }) {
+            null
+        } else {
+            val maxM = if (selectedYear == curYear) curMonth else 11
+            (reqMonthIndex ?: curMonth).coerceIn(0, maxM)
+        }
+
+        val periodStartEnd: Pair<Long?, Long?> = when {
+            selectedYear == null -> null to null
+            selectedMonth == null -> {
+                val startC = java.util.Calendar.getInstance().apply {
+                    set(selectedYear, 0, 1, 0, 0, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val endC = (startC.clone() as java.util.Calendar).apply { add(java.util.Calendar.YEAR, 1) }
+                startC.timeInMillis to endC.timeInMillis
+            }
+            else -> {
+                val startC = java.util.Calendar.getInstance().apply {
+                    set(selectedYear, selectedMonth, 1, 0, 0, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val endC = (startC.clone() as java.util.Calendar).apply { add(java.util.Calendar.MONTH, 1) }
+                startC.timeInMillis to endC.timeInMillis
+            }
+        }
+
+        val prevStartEnd: Pair<Long?, Long?> = when {
+            selectedYear == null -> null to null
+            selectedMonth == null -> {
+                val endC = java.util.Calendar.getInstance().apply {
+                    set(selectedYear, 0, 1, 0, 0, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val startC = (endC.clone() as java.util.Calendar).apply { add(java.util.Calendar.YEAR, -1) }
+                startC.timeInMillis to endC.timeInMillis
+            }
+            else -> {
+                val endC = java.util.Calendar.getInstance().apply {
+                    set(selectedYear, selectedMonth, 1, 0, 0, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val startC = (endC.clone() as java.util.Calendar).apply { add(java.util.Calendar.MONTH, -1) }
+                startC.timeInMillis to endC.timeInMillis
+            }
+        }
+
+        val (startMs, endMs) = periodStartEnd
+        val (prevStartMs, prevEndMs) = prevStartEnd
+
+        val currentWindow = if (startMs == null || endMs == null) {
+            effectiveSessions
+        } else {
+            effectiveSessions.filter { it.timestampMs in startMs until endMs }
+        }
+
+        val prevWindow = if (prevStartMs == null || prevEndMs == null) {
+            emptyList()
+        } else {
+            effectiveSessions.filter { it.timestampMs in prevStartMs until prevEndMs }
+        }
+
+        val priorHistory = if (startMs == null) {
+            emptyList()
+        } else {
+            effectiveSessions.filter { it.timestampMs < startMs }
+        }
+
+        val periodLabel = when {
+            selectedYear == null -> "All Time"
+            selectedMonth == null -> "$selectedYear"
+            else -> monthTabs.firstOrNull { it.monthIndex == selectedMonth }?.fullName ?: "This Month"
+        }
+
+        fun resolveSessionMs(s: PlaySessionRecord): Long {
+            return if (s.listenedMs > 0L) s.listenedMs
+            else {
+                val est = if (s.durationMs > 0L) minOf(s.durationMs, 30_000L) else 30_000L
+                est * s.playCount.coerceAtLeast(1)
+            }
+        }
+
+        val totalMs = currentWindow.sumOf { resolveSessionMs(it) }
+        val totalMinutes = (totalMs / 60_000L).toInt()
+        val totalStreams = currentWindow.sumOf { it.playCount.coerceAtLeast(1) }
+
+        val prevMinutes = (prevWindow.sumOf { resolveSessionMs(it) } / 60_000L).toInt()
+        val deltaPercent = if (prevStartMs != null && prevMinutes > 0) {
+            (((totalMinutes - prevMinutes).toFloat() / prevMinutes.toFloat()) * 100f).toInt()
+        } else null
+
+        val knownArtists = (_favoriteArtists.value + _artists.value).distinctBy { it.name.lowercase() }
+        val knownArtistMap = knownArtists.associateBy { it.name.trim().lowercase() }
+
+        val priorArtistKeys = priorHistory.map {
+            ITunesGenreRepository.normalizePrimaryArtistName(it.artist).lowercase()
+        }.toSet()
+        val priorTrackIds = priorHistory.map { it.trackId }.toSet()
+
+        val artistAgg = mutableMapOf<String, Pair<Int, Long>>()
+        val artistDisplayNames = mutableMapOf<String, String>()
+        val artistFallbackThumb = mutableMapOf<String, String>()
+
+        val trackAgg = mutableMapOf<String, Pair<Int, Long>>()
+        val trackLatestSample = mutableMapOf<String, PlaySessionRecord>()
+
+        for (s in currentWindow) {
+            val sMs = resolveSessionMs(s)
+            val sPlays = s.playCount.coerceAtLeast(1)
+            val cleanArtist = ITunesGenreRepository.normalizePrimaryArtistName(s.artist).ifBlank { "Unknown Artist" }
+            val aKey = cleanArtist.lowercase()
+            artistDisplayNames.putIfAbsent(aKey, cleanArtist)
+            if (artistFallbackThumb[aKey].isNullOrBlank() && !s.thumbnailUrl.isNullOrBlank()) {
+                artistFallbackThumb[aKey] = s.thumbnailUrl
+            }
+            val prevA = artistAgg[aKey] ?: (0 to 0L)
+            artistAgg[aKey] = (prevA.first + sPlays) to (prevA.second + sMs)
+
+            val prevT = trackAgg[s.trackId] ?: (0 to 0L)
+            trackAgg[s.trackId] = (prevT.first + sPlays) to (prevT.second + sMs)
+            trackLatestSample[s.trackId] = s
+        }
+
+        val newArtistsCount = if (startMs != null) {
+            artistAgg.keys.count { it !in priorArtistKeys }
+        } else artistAgg.size
+        val newTracksCount = if (startMs != null) {
+            trackAgg.keys.count { it !in priorTrackIds }
+        } else trackAgg.size
+
+        val topArtists = artistAgg.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Pair<Int, Long>>> { it.value.second }.thenByDescending { it.value.first })
+            .take(15)
+            .map { (aKey, pair) ->
+                val displayName = artistDisplayNames[aKey] ?: aKey
+                val matchedArtist = knownArtistMap[aKey] ?: knownArtists.firstOrNull {
+                    displayName.contains(it.name, ignoreCase = true)
+                }
+                ArtistStat(
+                    name = matchedArtist?.name ?: displayName,
+                    thumbnailUrl = matchedArtist?.thumbnailUrl ?: artistFallbackThumb[aKey],
+                    artistObj = matchedArtist,
+                    playCount = pair.first,
+                    minutes = (pair.second / 60_000L).toInt().coerceAtLeast(if (pair.first > 0) 1 else 0)
+                )
+            }
+
+        val recordFormatMap = allRecords.associate { it.trackId to it.audioFormat }
+        val topTracks = trackAgg.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Pair<Int, Long>>> { it.value.first }.thenByDescending { it.value.second })
+            .take(16)
+            .mapNotNull { (tId, pair) ->
+                val sample = trackLatestSample[tId] ?: return@mapNotNull null
+                TrackStat(
+                    track = Track(
+                        id = sample.trackId,
+                        title = sample.title,
+                        artist = sample.artist,
+                        durationMs = sample.durationMs,
+                        thumbnailUrl = sample.thumbnailUrl,
+                        audioFormat = recordFormatMap[tId] ?: AudioFormat.YOUTUBE
+                    ),
+                    playCount = pair.first,
+                    minutes = (pair.second / 60_000L).toInt().coerceAtLeast(if (pair.first > 0) 1 else 0)
+                )
+            }
+
+        // Peak Time of Day
+        val timeBuckets = IntArray(4) // 0: Morning, 1: Afternoon, 2: Evening, 3: Late Night
+        val activeDays = mutableSetOf<Long>()
+        val dailyMsMap = mutableMapOf<Long, Long>()
+
+        for (s in currentWindow) {
+            cal.timeInMillis = s.timestampMs
+            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            val b = when (hour) {
+                in 5..11 -> 0
+                in 12..16 -> 1
+                in 17..21 -> 2
+                else -> 3
+            }
+            timeBuckets[b] += s.playCount.coerceAtLeast(1)
+
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            val dayStart = cal.timeInMillis
+            activeDays.add(dayStart)
+            dailyMsMap[dayStart] = (dailyMsMap[dayStart] ?: 0L) + resolveSessionMs(s)
+        }
+
+        val peakIdx = timeBuckets.indices.maxByOrNull { timeBuckets[it] } ?: 2
+        val (peakTimeOfDay, peakHourRange) = when (peakIdx) {
+            0 -> "Morning" to "5 AM – 12 PM"
+            1 -> "Afternoon" to "12 PM – 5 PM"
+            2 -> "Evening" to "5 PM – 10 PM"
+            else -> "Late Night" to "10 PM – 5 AM"
+        }
+
+        // Consecutive Listening Streak (across all sessions)
+        val allDays = effectiveSessions.map { s ->
+            cal.timeInMillis = s.timestampMs
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            cal.timeInMillis
+        }.toSet()
+        cal.timeInMillis = now
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        var checkDay = cal.timeInMillis
+        val oneDayMs = 24L * 60 * 60 * 1000L
+        if (!allDays.contains(checkDay) && allDays.contains(checkDay - oneDayMs)) {
+            checkDay -= oneDayMs
+        }
+        var streak = 0
+        while (allDays.contains(checkDay)) {
+            streak++
+            checkDay -= oneDayMs
+        }
+
+        // Daily activity bars (7 days ending at period end or today)
+        val dayFmt = java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault())
+        val anchorTime = minOf(now, (endMs ?: now) - 1L)
+        cal.timeInMillis = anchorTime
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val anchorStart = cal.timeInMillis
+        val rawDaily = (6 downTo 0).map { daysAgo ->
+            val d = anchorStart - daysAgo * oneDayMs
+            val mins = ((dailyMsMap[d] ?: 0L) / 60_000L).toInt()
+            dayFmt.format(java.util.Date(d)).take(1).uppercase() to mins
+        }
+        val peakDayMins = rawDaily.maxOfOrNull { it.second } ?: 0
+        val dailyActivity = rawDaily.map { (lbl, mins) ->
+            DailyListeningBar(
+                label = lbl,
+                minutes = mins,
+                isHighlight = peakDayMins > 0 && mins == peakDayMins
+            )
+        }
+
+        // Top Genres: combine verified iTunes Explore charts, sanitized artist subtitles, and cached iTunes artist genres
+        val genreCounts = mutableMapOf<String, Int>()
+        val genreArtists = mutableMapOf<String, MutableSet<String>>()
+        val exploreTrackToGenre = mutableMapOf<String, String>()
+        for (pl in _exploreGenrePlaylists.value) {
+            if (!pl.id.startsWith("explore_itunes_")) continue
+            val gLabel = ITunesGenreRepository.sanitizeGenreLabel(pl.title.removePrefix("Top ").trim())
+            if (!gLabel.isNullOrBlank()) {
+                pl.tracks.forEach { t -> exploreTrackToGenre.putIfAbsent(t.id, gLabel) }
+            }
+        }
+
+        val playedArtistsNeedingLookup = currentWindow.mapNotNull { s ->
+            val cleanArtist = ITunesGenreRepository.normalizePrimaryArtistName(s.artist)
+            val aKey = cleanArtist.lowercase()
+            val matchedArtist = knownArtistMap[aKey] ?: knownArtists.firstOrNull {
+                aKey.contains(it.name.lowercase())
+            }
+            val subGenre = ITunesGenreRepository.sanitizeGenreLabel(matchedArtist?.subtitle)
+            if (exploreTrackToGenre[s.trackId] == null && subGenre == null && cleanArtist.isNotBlank()) {
+                cleanArtist
+            } else null
+        }.distinctBy { it.lowercase() }
+
+        val resolvedArtistGenres = if (allowNetwork && playedArtistsNeedingLookup.isNotEmpty()) {
+            suggestedPlaylistsRepository.resolveAndCacheArtistGenres(
+                artistNames = playedArtistsNeedingLookup,
+                fetchMissing = true
+            )
+        } else {
+            suggestedPlaylistsRepository.getCachedArtistGenres()
+        }
+
+        for (s in currentWindow) {
+            val cleanArtist = ITunesGenreRepository.normalizePrimaryArtistName(s.artist)
+            val aKey = cleanArtist.lowercase()
+            val matchedArtist = knownArtistMap[aKey] ?: knownArtists.firstOrNull {
+                aKey.contains(it.name.lowercase())
+            }
+            val subGenre = ITunesGenreRepository.sanitizeGenreLabel(matchedArtist?.subtitle)
+            val cachedItunesGenre = resolvedArtistGenres[aKey]
+                ?: matchedArtist?.name?.lowercase()?.let { resolvedArtistGenres[it] }
+            val cleanGenre = ITunesGenreRepository.sanitizeGenreLabel(
+                exploreTrackToGenre[s.trackId] ?: cachedItunesGenre ?: subGenre
+            )
+            if (!cleanGenre.isNullOrBlank()) {
+                genreCounts[cleanGenre] = (genreCounts[cleanGenre] ?: 0) + s.playCount.coerceAtLeast(1)
+                if (cleanArtist.isNotBlank() && !cleanArtist.equals("Unknown Artist", ignoreCase = true)) {
+                    genreArtists.getOrPut(cleanGenre) { linkedSetOf() }.add(cleanArtist)
+                }
+            }
+        }
+        val genreTotal = genreCounts.values.sum().coerceAtLeast(1)
+        val topGenres = genreCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { (gName, count) ->
+                val artistsText = genreArtists[gName]?.take(2)?.joinToString(", ").orEmpty()
+                GenreStat(
+                    name = gName,
+                    playCount = count,
+                    percentage = (count.toFloat() / genreTotal.toFloat()).coerceIn(0f, 1f),
+                    topArtistsSummary = artistsText
+                )
+            }
+
+        // Top Albums (resolve collection names via cached iTunes track lookup)
+        val albumSeedTracks = topTracks.take(12).map {
+            Triple(it.track.id, it.track.title, it.track.artist)
+        }
+        val trackAlbums = if (allowNetwork && albumSeedTracks.isNotEmpty()) {
+            suggestedPlaylistsRepository.resolveAndCacheTrackAlbums(
+                tracks = albumSeedTracks,
+                fetchMissing = true
+            )
+        } else {
+            suggestedPlaylistsRepository.getCachedTrackAlbums()
+        }
+
+        val albumBuckets = mutableMapOf<String, MutableList<Pair<PlaySessionRecord, Long>>>()
+        val albumDisplayTitle = mutableMapOf<String, String>()
+        val albumDisplayArtist = mutableMapOf<String, String>()
+        val albumBestThumb = mutableMapOf<String, String>()
+        val albumLeadTrack = mutableMapOf<String, Track>()
+        val albumPlayTotals = mutableMapOf<String, Int>()
+        val albumMsTotals = mutableMapOf<String, Long>()
+
+        for (s in currentWindow) {
+            val cleanArtist = ITunesGenreRepository.normalizePrimaryArtistName(s.artist).ifBlank { "Unknown Artist" }
+            val resolvedAlbum = trackAlbums[s.trackId]?.trim()?.takeIf { it.isNotBlank() }
+                ?: s.title.trim()
+            val albKey = "${resolvedAlbum.lowercase()}|${cleanArtist.lowercase()}"
+            albumDisplayTitle.putIfAbsent(albKey, resolvedAlbum)
+            albumDisplayArtist.putIfAbsent(albKey, cleanArtist)
+            if (albumBestThumb[albKey].isNullOrBlank() && !s.thumbnailUrl.isNullOrBlank()) {
+                albumBestThumb[albKey] = s.thumbnailUrl
+            }
+            if (!albumLeadTrack.containsKey(albKey)) {
+                albumLeadTrack[albKey] = Track(
+                    id = s.trackId,
+                    title = s.title,
+                    artist = s.artist,
+                    durationMs = s.durationMs,
+                    thumbnailUrl = s.thumbnailUrl,
+                    audioFormat = recordFormatMap[s.trackId] ?: AudioFormat.YOUTUBE
+                )
+            }
+            albumBuckets.getOrPut(albKey) { mutableListOf() }.add(s to resolveSessionMs(s))
+            albumPlayTotals[albKey] = (albumPlayTotals[albKey] ?: 0) + s.playCount.coerceAtLeast(1)
+            albumMsTotals[albKey] = (albumMsTotals[albKey] ?: 0L) + resolveSessionMs(s)
+        }
+
+        val topAlbums = albumMsTotals.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenByDescending { albumPlayTotals[it.key] ?: 0 })
+            .take(12)
+            .map { (albKey, msTotal) ->
+                val plays = albumPlayTotals[albKey] ?: 0
+                AlbumStat(
+                    title = albumDisplayTitle[albKey] ?: "Unknown Album",
+                    artist = albumDisplayArtist[albKey] ?: "Artist",
+                    thumbnailUrl = albumBestThumb[albKey],
+                    playCount = plays,
+                    minutes = (msTotal / 60_000L).toInt().coerceAtLeast(if (plays > 0) 1 else 0),
+                    leadTrack = albumLeadTrack[albKey]
+                )
+            }
+
+        return MusesickStatsUiState(
+            selectedYear = selectedYear,
+            availableYears = availableYears,
+            selectedMonthIndex = selectedMonth,
+            monthTabs = monthTabs,
+            periodLabel = periodLabel,
+            isWholeYear = selectedYear == null || selectedMonth == null,
+            totalMinutes = totalMinutes,
+            previousMinutes = prevMinutes,
+            deltaPercent = deltaPercent,
+            totalStreams = totalStreams,
+            uniqueArtists = artistAgg.size,
+            uniqueTracks = trackAgg.size,
+            newArtistsCount = newArtistsCount,
+            newTracksCount = newTracksCount,
+            activeDaysCount = activeDays.size,
+            peakTimeOfDay = peakTimeOfDay,
+            peakHourRange = peakHourRange,
+            streakDays = streak,
+            topArtist = topArtists.firstOrNull(),
+            topArtists = topArtists,
+            topTracks = topTracks,
+            topAlbums = topAlbums,
+            topGenres = topGenres,
+            dailyActivity = dailyActivity,
+            isLoading = false
+        )
     }
 
     fun updateUserProfile(name: String, newAvatarUri: Uri? = null, removeAvatar: Boolean = false) {
@@ -749,6 +1361,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val track = state.currentTrack
                 if (track != null && _recentlyPlayed.value.firstOrNull()?.id != track.id) {
                     recordTrackPlayed(track)
+                }
+            }
+        }
+    }
+
+    private fun observePlaybackForListeningTime() {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            var lastTickAt = System.currentTimeMillis()
+            while (true) {
+                delay(5000L)
+                val now = System.currentTimeMillis()
+                val delta = (now - lastTickAt).coerceIn(0L, 12_000L)
+                lastTickAt = now
+                val state = playerManager.playbackState.value
+                val track = state.currentTrack
+                if (state.isPlaying && track != null && delta >= 1000L) {
+                    playCountRepository.recordListeningTime(track, delta)
                 }
             }
         }
@@ -840,20 +1469,70 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
         searchJob?.cancel()
+        suggestionsJob?.cancel()
         if (query.isBlank()) {
             _searchResult.value = SearchResult()
+            _searchSuggestions.value = emptyList()
             _isSearchLoading.value = false
             return
         }
+        val activeFilter = _searchFilter.value
+        suggestionsJob = viewModelScope.launch {
+            delay(180)
+            _searchSuggestions.value = ytRepository.getSearchSuggestions(query)
+        }
         searchJob = viewModelScope.launch {
-            _isSearchLoading.value = true
-            val results = ytRepository.searchAll(query)
-            _searchResult.value = results
-            _isSearchLoading.value = false
+            delay(260)
+            executeSearch(query, activeFilter)
         }
     }
 
+    fun submitSearchQuery(query: String) {
+        val trimmed = query.trim()
+        _searchQuery.value = query
+        searchJob?.cancel()
+        if (trimmed.isEmpty()) return
+        addRecentQuery(trimmed)
+        val activeFilter = _searchFilter.value
+        searchJob = viewModelScope.launch {
+            executeSearch(trimmed, activeFilter)
+        }
+    }
+
+    fun onSearchFilterSelected(filter: SearchFilter) {
+        if (_searchFilter.value == filter) return
+        _searchFilter.value = filter
+        val q = _searchQuery.value.trim()
+        if (q.isNotEmpty()) {
+            searchJob?.cancel()
+            searchJob = viewModelScope.launch {
+                executeSearch(q, filter)
+            }
+        }
+    }
+
+    private suspend fun executeSearch(query: String, filter: SearchFilter) {
+        _isSearchLoading.value = true
+        val primary = ytRepository.searchFiltered(query, filter)
+        val finalResult = if (
+            filter != SearchFilter.ALL &&
+            primary.songs.isEmpty() &&
+            primary.artists.isEmpty() &&
+            primary.albums.isEmpty() &&
+            primary.playlists.isEmpty()
+        ) {
+            ytRepository.searchAll(query)
+        } else {
+            primary
+        }
+        _searchResult.value = finalResult
+        _isSearchLoading.value = false
+    }
+
     fun selectArtist(artist: Artist) {
+        if (_currentScreen.value == ScreenState.SEARCH || _currentScreen.value == ScreenState.SETTINGS_STATS) {
+            detailReturnScreen = _currentScreen.value
+        }
         _selectedArtist.value = artist
         _artistAlbums.value = emptyList()
         _artistSongs.value = emptyList()
@@ -978,6 +1657,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectAlbum(album: Album) {
+        if (_currentScreen.value == ScreenState.SEARCH || _currentScreen.value == ScreenState.SETTINGS_STATS) {
+            detailReturnScreen = _currentScreen.value
+        }
         _selectedAlbum.value = album
         _albumTracks.value = emptyList()
         _currentScreen.value = ScreenState.ALBUM_DETAIL
@@ -1005,16 +1687,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 true
             }
             ScreenState.ALBUM_DETAIL -> {
-                _currentScreen.value = if (_selectedArtist.value != null) ScreenState.ARTIST_DETAIL else ScreenState.HOME
+                if (_selectedArtist.value != null) {
+                    _currentScreen.value = ScreenState.ARTIST_DETAIL
+                } else {
+                    val ret = detailReturnScreen
+                    detailReturnScreen = null
+                    _currentScreen.value = ret ?: ScreenState.HOME
+                }
                 true
             }
             ScreenState.ARTIST_DETAIL -> {
-                _currentScreen.value = ScreenState.HOME
+                val ret = detailReturnScreen
+                detailReturnScreen = null
+                _currentScreen.value = ret ?: ScreenState.HOME
                 _selectedArtist.value = null
                 true
             }
             ScreenState.PLAYLIST_DETAIL -> {
-                _currentScreen.value = ScreenState.HOME
+                val ret = detailReturnScreen
+                detailReturnScreen = null
+                _currentScreen.value = ret ?: ScreenState.HOME
                 _selectedPlaylist.value = null
                 true
             }
@@ -1031,6 +1723,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 true
             }
             ScreenState.SETTINGS_EDIT_PROFILE -> {
+                _currentScreen.value = ScreenState.SETTINGS_PROFILE_MENU
+                true
+            }
+            ScreenState.SETTINGS_STATS -> {
+                _currentScreen.value = ScreenState.SETTINGS_PROFILE_MENU
+                true
+            }
+            ScreenState.SETTINGS_PROFILE_MENU -> {
                 _currentScreen.value = ScreenState.SETTINGS
                 true
             }
@@ -1161,6 +1861,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _animationsEnabled.value = enabled
     }
 
+    fun setSuggestedSongsEnabled(enabled: Boolean) {
+        settingsRepository.setSuggestedSongsEnabled(enabled)
+        _suggestedSongsEnabled.value = enabled
+    }
+
     fun refreshSuggestedPlaylists(force: Boolean = false) {
         viewModelScope.launch {
             val favs = _favoriteArtists.value
@@ -1174,9 +1879,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val cachedExplore = suggestedPlaylistsRepository.getCachedExploreGenrePlaylists()
             if (cachedExplore.isNotEmpty()) {
                 _exploreGenrePlaylists.value = cachedExplore
+                prefetchBrowseImages(cachedExplore.take(6).mapNotNull { YouTubeRepository.toCompactThumbnailUrl(it.imageUri) })
             }
-            if (_suggestedSongs.value.isEmpty() || force) {
-                rebuildInitialSuggestedSongs(forceReset = force)
+            if (_suggestedAlbums.value.isEmpty() || force) {
+                loadInitialSuggestedAlbums(forceReset = force)
             }
 
             val needsSuggested = force || suggestedPlaylistsRepository.shouldRefresh(favs)
@@ -1189,13 +1895,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         launch(coroutineExceptionHandler) {
                             val updated = suggestedPlaylistsRepository.generateOrRefreshPlaylists(favs)
                             _suggestedPlaylists.value = updated
-                            rebuildInitialSuggestedSongs(forceReset = _suggestedSongs.value.isEmpty())
                         }
                     }
                     if (needsExplore) {
                         val updatedExplore = suggestedPlaylistsRepository.generateOrRefreshExploreGenrePlaylists(favs)
                         _exploreGenrePlaylists.value = updatedExplore
-                        rebuildInitialSuggestedSongs(forceReset = force || _suggestedSongs.value.isEmpty())
+                        prefetchBrowseImages(updatedExplore.take(6).mapNotNull { YouTubeRepository.toCompactThumbnailUrl(it.imageUri) })
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -1206,95 +1911,315 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun rebuildInitialSuggestedSongs(forceReset: Boolean = false) {
-        val pool = (_exploreGenrePlaylists.value.flatMap { it.tracks } +
-            _suggestedPlaylists.value.flatMap { it.tracks })
-            .filter { !it.isVideo && it.id.isNotBlank() && it.title.isNotBlank() }
-        if (pool.isEmpty()) return
-
-        val current = if (forceReset) emptyList() else _suggestedSongs.value
-        val existingIds = current.map { it.id }.toMutableSet()
-        val existingTitles = current.map { "${it.title.lowercase()}|${it.artist.lowercase()}" }.toMutableSet()
-        val additions = mutableListOf<Track>()
-
-        for (track in pool.shuffled()) {
-            val sig = "${track.title.lowercase()}|${track.artist.lowercase()}"
-            if (track.id !in existingIds && sig !in existingTitles) {
-                existingIds.add(track.id)
-                existingTitles.add(sig)
-                additions.add(track)
-                if (current.size + additions.size >= 30) break
-            }
-        }
-        if (forceReset) {
-            suggestedSongsPage = 0
-            _suggestedSongs.value = additions
-        } else if (additions.isNotEmpty()) {
-            _suggestedSongs.value = current + additions
-        }
-    }
-
-    fun loadMoreSuggestedSongs() {
-        if (_isLoadingMoreSuggestedSongs.value || _isOffline.value) return
+    private fun loadInitialSuggestedAlbums(forceReset: Boolean = false) {
+        if (_isLoadingMoreSuggestedAlbums.value) return
         val favs = _favoriteArtists.value
-        if (favs.isEmpty() && _suggestedSongs.value.isEmpty()) return
+        if (favs.isEmpty()) return
 
         viewModelScope.launch(coroutineExceptionHandler) {
-            _isLoadingMoreSuggestedSongs.value = true
-            val page = suggestedSongsPage++
+            if (forceReset) {
+                suggestedAlbumsPage = 0
+                _suggestedAlbums.value = emptyList()
+            }
+            _isLoadingMoreSuggestedAlbums.value = true
             try {
-                val freshBatch = withContext(Dispatchers.IO) {
-                    val fetched = mutableListOf<Track>()
-                    if (favs.isNotEmpty()) {
-                        val artist = favs[page % favs.size]
-                        val round = page / favs.size
-                        val songs = when (round % 3) {
-                            0 -> ytRepository.fetchArtistRadioMusicOnly(artist, maxTracks = 20)
-                            1 -> ytRepository.searchSongsOnly("${artist.name} mix songs")
-                            else -> {
-                                val genreSub = artist.subtitle?.takeIf { it != "Artist" && it.isNotBlank() }
-                                val q = if (genreSub != null) "$genreSub hits" else "${artist.name} radio"
-                                ytRepository.searchSongsOnly(q)
-                            }
-                        }
-                        fetched.addAll(songs)
-                    }
-
-                    // Also try queue expansion from a random existing song if yield is low
-                    if (fetched.size < 10) {
-                        val seed = _suggestedSongs.value.firstOrNull {
-                            !it.id.startsWith("itunes_") && it.id.length == 11
-                        }
-                        if (seed != null) {
-                            fetched.addAll(ytRepository.fetchArtistRadioQueue(seed.id))
-                        }
-                    }
-                    fetched.filter { !it.isVideo && it.id.isNotBlank() }.shuffled()
+                val fetched = withContext(Dispatchers.IO) {
+                    val genres = resolveUserGenreNames(favs)
+                    ytRepository.fetchSuggestedAlbums(favs, genres, page = 0)
                 }
-
-                val current = _suggestedSongs.value
-                val existingIds = current.map { it.id }.toMutableSet()
-                val existingTitles = current.map { "${it.title.lowercase()}|${it.artist.lowercase()}" }.toMutableSet()
-                val newUnique = mutableListOf<Track>()
-
-                for (t in freshBatch) {
-                    val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
-                    if (t.id !in existingIds && sig !in existingTitles) {
-                        existingIds.add(t.id)
-                        existingTitles.add(sig)
-                        newUnique.add(t)
-                        if (newUnique.size >= 15) break
-                    }
-                }
-
-                if (newUnique.isNotEmpty()) {
-                    _suggestedSongs.value = current + newUnique
+                if (fetched.isNotEmpty()) {
+                    _suggestedAlbums.value = fetched
+                    suggestedAlbumsPage = 1
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
-                _isLoadingMoreSuggestedSongs.value = false
+                _isLoadingMoreSuggestedAlbums.value = false
             }
+        }
+    }
+
+    fun loadMoreSuggestedAlbums() {
+        if (_isLoadingMoreSuggestedAlbums.value || _isOffline.value) return
+        val favs = _favoriteArtists.value
+        if (favs.isEmpty() && _suggestedAlbums.value.isEmpty()) return
+
+        viewModelScope.launch(coroutineExceptionHandler) {
+            _isLoadingMoreSuggestedAlbums.value = true
+            val page = suggestedAlbumsPage++
+            try {
+                val freshBatch = withContext(Dispatchers.IO) {
+                    val genres = resolveUserGenreNames(favs)
+                    ytRepository.fetchSuggestedAlbums(favs, genres, page = page)
+                }
+                val current = _suggestedAlbums.value
+                val existingIds = current.map { it.browseId ?: it.id }.toMutableSet()
+                val existingSigs = current.map { "${it.title.lowercase()}|${it.artist.lowercase()}" }.toMutableSet()
+                val newUnique = mutableListOf<Album>()
+
+                for (album in freshBatch) {
+                    val key = album.browseId ?: album.id
+                    val sig = "${album.title.lowercase()}|${album.artist.lowercase()}"
+                    if (key !in existingIds && sig !in existingSigs) {
+                        existingIds.add(key)
+                        existingSigs.add(sig)
+                        newUnique.add(album)
+                    }
+                }
+                if (newUnique.isNotEmpty()) {
+                    _suggestedAlbums.value = current + newUnique
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isLoadingMoreSuggestedAlbums.value = false
+            }
+        }
+    }
+
+    fun playAlbum(album: Album) {
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val tracks = withContext(Dispatchers.IO) {
+                ytRepository.getAlbumTracks(album)
+            }
+            if (tracks.isNotEmpty()) {
+                playAll(tracks)
+            } else {
+                selectAlbum(album)
+            }
+        }
+    }
+
+    fun loadNewSongsIfNeeded(force: Boolean = false) {
+        if (_isOffline.value) return
+        if (_isNewSongsLoading.value) return
+        if (!force && _newSongReels.value.isNotEmpty()) return
+
+        viewModelScope.launch(coroutineExceptionHandler) {
+            _isNewSongsLoading.value = true
+            if (force) {
+                newSongsPage = 0
+            }
+            try {
+                val batch = fetchNewSongsBatch(page = 0)
+                if (batch.isNotEmpty()) {
+                    val items = batch.map { track ->
+                        resolvedReelCache[track.id] ?: NewSongReelItem(track = track)
+                    }
+                    _newSongReels.value = items
+                    newSongsPage = 1
+                    ensureReelMediaResolved(0)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isNewSongsLoading.value = false
+            }
+        }
+    }
+
+    fun loadMoreNewSongs() {
+        if (_isOffline.value || _isLoadingMoreNewSongs.value || _isNewSongsLoading.value) return
+
+        viewModelScope.launch(coroutineExceptionHandler) {
+            _isLoadingMoreNewSongs.value = true
+            val page = newSongsPage++
+            try {
+                val existingIds = _newSongReels.value.map { it.track.id }.toSet()
+                val existingKeys = _newSongReels.value.map {
+                    "${it.track.title.lowercase()}|${it.track.artist.lowercase()}"
+                }.toSet()
+                val batch = fetchNewSongsBatch(page = page)
+                    .filter { t ->
+                        val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
+                        t.id !in existingIds && sig !in existingKeys
+                    }
+                if (batch.isNotEmpty()) {
+                    val additions = batch.map { track ->
+                        resolvedReelCache[track.id] ?: NewSongReelItem(track = track)
+                    }
+                    _newSongReels.value = _newSongReels.value + additions
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                _isLoadingMoreNewSongs.value = false
+            }
+        }
+    }
+
+    private suspend fun resolveUserGenreNames(favs: List<Artist>): List<String> {
+        val out = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+
+        fun addGenre(raw: String?) {
+            val sanitized = ITunesGenreRepository.sanitizeGenreLabel(raw) ?: return
+            for (part in sanitized.split("/", "&")) {
+                val clean = part.trim()
+                if (clean.length >= 3 && seen.add(clean.lowercase())) {
+                    out.add(clean)
+                }
+            }
+        }
+
+        suggestedPlaylistsRepository.getCachedArtistGenres().values.forEach { addGenre(it) }
+        favs.forEach { addGenre(it.subtitle) }
+        _exploreGenrePlaylists.value.forEach { pl ->
+            val stripped = pl.title
+                .removeSuffix(" Top Songs")
+                .removeSuffix(" Hits")
+                .removeSuffix(" Mix")
+                .trim()
+            addGenre(stripped)
+        }
+
+        if (out.isEmpty() && favs.isNotEmpty()) {
+            try {
+                iTunesGenreRepository.resolveGenresForArtists(favs.take(6))
+                    .forEach { addGenre(it.genreName) }
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    private suspend fun fetchNewSongsBatch(page: Int): List<Track> = withContext(Dispatchers.IO) {
+        val favs = _favoriteArtists.value
+        val userGenres = resolveUserGenreNames(favs)
+        val combined = mutableListOf<Track>()
+
+        // Mix already-fetched Suggested "Recent Releases" (built from user's favorite artists) on page 0
+        if (page == 0) {
+            val cachedNewRel = _suggestedPlaylists.value
+                .firstOrNull { it.id == SuggestedPlaylistsRepository.PLAYLIST_NEW_RELEASES }
+                ?.tracks
+                .orEmpty()
+            combined.addAll(cachedNewRel.filter { !it.isVideo && it.id.isNotBlank() })
+        }
+
+        // Pull fresh new releases strictly within the user's favourite artists & genres
+        combined.addAll(ytRepository.fetchNewSongsFeed(favs, userGenres, page))
+
+        // Enrich with iTunes top songs chart strictly for user's resolved genres
+        try {
+            val genres = iTunesGenreRepository.resolveGenresForArtists(favs.take(6))
+            if (genres.isNotEmpty()) {
+                val chosen = genres[page % genres.size]
+                val chartPlaylist = iTunesGenreRepository.fetchTopSongsPlaylistForGenre(
+                    genreId = chosen.genreId,
+                    genreName = chosen.genreName
+                )
+                combined.addAll(chartPlaylist?.tracks.orEmpty())
+            }
+        } catch (_: Exception) {
+        }
+
+        val seenIds = mutableSetOf<String>()
+        val seenSig = mutableSetOf<String>()
+        combined.filter { t ->
+            val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
+            t.id.isNotBlank() && t.title.isNotBlank() && seenIds.add(t.id) && seenSig.add(sig)
+        }.shuffled()
+    }
+
+    fun ensureReelMediaResolved(index: Int) {
+        if (_isOffline.value) return
+        val currentList = _newSongReels.value
+        if (index !in currentList.indices) return
+
+        val indicesToResolve = listOfNotNull(
+            index,
+            (index + 1).takeIf { it < currentList.size }
+        )
+
+        for (targetIdx in indicesToResolve) {
+            val item = currentList[targetIdx]
+            val trackId = item.track.id
+            val isExpired = item.streamResolvedAtMs > 0L &&
+                (System.currentTimeMillis() - item.streamResolvedAtMs) > 4L * 3600_000L
+            if ((item.streamUrl != null && !isExpired) || !resolvingReelKeys.add(trackId)) {
+                continue
+            }
+
+            viewModelScope.launch(coroutineExceptionHandler) {
+                updateReelItem(trackId) { it.copy(isResolving = true, resolveFailed = false) }
+                try {
+                    val resolved = withContext(Dispatchers.IO) {
+                        val videoMatch = ytRepository.searchMusicVideo(item.track.title, item.track.artist)
+                        val resolvedVideoId = videoMatch?.videoId
+                            ?: item.track.id.takeIf { it.length == 11 && !it.startsWith("itunes_") }
+                            ?: ytRepository.resolveVideoIdForTrack(item.track)
+
+                        if (resolvedVideoId.isNullOrBlank()) {
+                            return@withContext item.copy(isResolving = false, resolveFailed = true)
+                        }
+
+                        val (bestPart, videoStream) = coroutineScope {
+                            val bpDeferred = async {
+                                ytRepository.fetchVideoBestPart(resolvedVideoId, videoMatch?.durationMs ?: item.track.durationMs)
+                            }
+                            val streamDeferred = async {
+                                ytRepository.extractVideoStreamUrl(resolvedVideoId)
+                                    ?: ytRepository.extractAudioStreamUrl(resolvedVideoId)
+                            }
+                            bpDeferred.await() to streamDeferred.await()
+                        }
+
+                        val playableTrack = if (item.track.id.startsWith("itunes_") || item.track.id.startsWith("sp_")) {
+                            item.track.copy(
+                                id = resolvedVideoId,
+                                thumbnailUrl = item.track.thumbnailUrl ?: videoMatch?.thumbnailUrl,
+                                durationMs = videoStream?.durationMs?.takeIf { it > 0L } ?: videoMatch?.durationMs ?: item.track.durationMs
+                            )
+                        } else {
+                            item.track.copy(
+                                thumbnailUrl = item.track.thumbnailUrl ?: videoMatch?.thumbnailUrl
+                            )
+                        }
+
+                        item.copy(
+                            track = playableTrack,
+                            videoId = resolvedVideoId,
+                            videoTitle = videoMatch?.title ?: item.track.title,
+                            streamUrl = videoStream?.url,
+                            streamResolvedAtMs = System.currentTimeMillis(),
+                            bestPartStartMs = bestPart.startMs,
+                            bestPartEndMs = bestPart.endMs,
+                            bestPartLabel = bestPart.label,
+                            durationMs = videoStream?.durationMs?.takeIf { it > 0L }
+                                ?: videoMatch?.durationMs
+                                ?: item.track.durationMs,
+                            isResolving = false,
+                            resolveFailed = videoStream == null
+                        )
+                    }
+                    resolvedReelCache[trackId] = resolved
+                    if (resolved.track.id != trackId) {
+                        resolvedReelCache[resolved.track.id] = resolved
+                    }
+                    updateReelItem(trackId) { resolved }
+                } catch (_: Exception) {
+                    updateReelItem(trackId) { it.copy(isResolving = false, resolveFailed = true) }
+                } finally {
+                    resolvingReelKeys.remove(trackId)
+                }
+            }
+        }
+    }
+
+    private fun updateReelItem(originalTrackId: String, transform: (NewSongReelItem) -> NewSongReelItem) {
+        val current = _newSongReels.value
+        val idx = current.indexOfFirst { it.track.id == originalTrackId || it.videoId == originalTrackId }
+        if (idx >= 0) {
+            val updated = current.toMutableList()
+            updated[idx] = transform(updated[idx])
+            _newSongReels.value = updated
+        }
+    }
+
+    fun pauseMainPlaybackForReels() {
+        if (playerManager.playbackState.value.isPlaying) {
+            playerManager.pause()
         }
     }
 
@@ -1302,6 +2227,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = favoriteArtistsRepository.addFavorite(artist)
             _favoriteArtists.value = updated
+            _newSongReels.value = emptyList()
+            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -1310,6 +2237,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = favoriteArtistsRepository.removeFavorite(artistId)
             _favoriteArtists.value = updated
+            _newSongReels.value = emptyList()
+            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -1323,6 +2252,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteArtistsRepository.addFavorite(artist)
             }
             _favoriteArtists.value = updated
+            _newSongReels.value = emptyList()
+            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -1335,14 +2266,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun openSearch() {
         _searchQuery.value = ""
         _searchResult.value = SearchResult()
+        _searchSuggestions.value = emptyList()
+        _searchFilter.value = SearchFilter.ALL
+        detailReturnScreen = null
         loadRecentSearches()
         _currentScreen.value = ScreenState.SEARCH
     }
 
     fun closeSearch() {
+        detailReturnScreen = null
         _currentScreen.value = ScreenState.HOME
         _searchQuery.value = ""
         _searchResult.value = SearchResult()
+        _searchSuggestions.value = emptyList()
+        _searchFilter.value = SearchFilter.ALL
     }
 
     fun loadRecentSearches() {
@@ -1351,25 +2288,123 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addRecentSearch(query: String) {
-        if (query.isBlank()) return
-        viewModelScope.launch {
-            val updated = searchHistoryRepository.addSearch(query)
-            _recentSearches.value = updated
+    private fun loadBrowseCategoryCovers() {
+        val defaultPairs = listOf(
+            "pop" to "Pop hits",
+            "hip-hop" to "Hip Hop hits",
+            "rock" to "Rock classics",
+            "r&b" to "R&B hits",
+            "electronic" to "Electronic dance",
+            "indie" to "Indie rock",
+            "chill" to "Chill vibes",
+            "workout" to "Workout hits",
+            "jazz" to "Jazz music",
+            "focus" to "Focus instrumental",
+            "acoustic" to "Acoustic hits",
+            "lo-fi" to "Lo-fi beats"
+        )
+        viewModelScope.launch(coroutineExceptionHandler) {
+            val cached = suggestedPlaylistsRepository.getCachedBrowseCategoryCovers()
+            if (cached.isNotEmpty()) {
+                _browseCategoryCovers.value = cached
+                prefetchBrowseImages(cached.values)
+            }
+            if (!_isOffline.value) {
+                val fresh = suggestedPlaylistsRepository.getOrFetchBrowseCategoryCovers(defaultPairs)
+                if (fresh.isNotEmpty()) {
+                    _browseCategoryCovers.value = fresh
+                    prefetchBrowseImages(fresh.values)
+                }
+            }
         }
     }
 
-    fun removeRecentSearch(query: String) {
+    private fun prefetchBrowseImages(urls: Iterable<String>) {
+        val appContext = getApplication<Application>()
+        val imageLoader = Coil.imageLoader(appContext)
+        for (rawUrl in urls) {
+            val compactUrl = YouTubeRepository.toCompactThumbnailUrl(rawUrl) ?: continue
+            val request = ImageRequest.Builder(appContext)
+                .data(compactUrl)
+                .size(192, 192)
+                .allowHardware(true)
+                .build()
+            imageLoader.enqueue(request)
+        }
+    }
+
+    fun addRecentQuery(query: String) {
+        if (query.isBlank()) return
         viewModelScope.launch {
-            val updated = searchHistoryRepository.removeSearch(query)
-            _recentSearches.value = updated
+            _recentSearches.value = searchHistoryRepository.addQuery(query)
+        }
+    }
+
+    fun addRecentArtist(artist: Artist) {
+        viewModelScope.launch {
+            val item = RecentSearchItem(
+                key = "ARTIST_${artist.id}",
+                type = RecentSearchType.ARTIST,
+                title = artist.name,
+                subtitle = "Artist",
+                thumbnailUrl = artist.thumbnailUrl,
+                artist = artist
+            )
+            _recentSearches.value = searchHistoryRepository.addItem(item)
+        }
+    }
+
+    fun addRecentAlbum(album: Album) {
+        viewModelScope.launch {
+            val item = RecentSearchItem(
+                key = "ALBUM_${album.id}",
+                type = RecentSearchType.ALBUM,
+                title = album.title,
+                subtitle = "Album · ${album.artist}",
+                thumbnailUrl = album.thumbnailUrl,
+                album = album
+            )
+            _recentSearches.value = searchHistoryRepository.addItem(item)
+        }
+    }
+
+    fun addRecentTrack(track: Track) {
+        viewModelScope.launch {
+            val item = RecentSearchItem(
+                key = "SONG_${track.id}",
+                type = RecentSearchType.SONG,
+                title = track.title,
+                subtitle = "Song · ${track.artist}",
+                thumbnailUrl = track.thumbnailUrl,
+                track = track
+            )
+            _recentSearches.value = searchHistoryRepository.addItem(item)
+        }
+    }
+
+    fun addRecentPlaylist(playlist: Playlist) {
+        viewModelScope.launch {
+            val item = RecentSearchItem(
+                key = "PLAYLIST_${playlist.id}",
+                type = RecentSearchType.PLAYLIST,
+                title = playlist.title,
+                subtitle = "Playlist",
+                thumbnailUrl = playlist.imageUri,
+                playlist = playlist
+            )
+            _recentSearches.value = searchHistoryRepository.addItem(item)
+        }
+    }
+
+    fun removeRecentSearch(key: String) {
+        viewModelScope.launch {
+            _recentSearches.value = searchHistoryRepository.removeItem(key)
         }
     }
 
     fun clearRecentSearches() {
         viewModelScope.launch {
-            val updated = searchHistoryRepository.clearAll()
-            _recentSearches.value = updated
+            _recentSearches.value = searchHistoryRepository.clearAll()
         }
     }
 
@@ -1770,9 +2805,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectPlaylist(playlist: Playlist) {
+        if (_currentScreen.value == ScreenState.SEARCH || _currentScreen.value == ScreenState.SETTINGS_STATS) {
+            detailReturnScreen = _currentScreen.value
+        }
         _selectedPlaylist.value = playlist
         _currentScreen.value = ScreenState.PLAYLIST_DETAIL
-        if (playlist.tracks.any { it.id.startsWith("spotify_") || it.id.startsWith("sp_") }) {
+        if (playlist.tracks.isEmpty() && (playlist.id.startsWith("VL") || playlist.id.startsWith("PL") || playlist.id.startsWith("RD"))) {
+            viewModelScope.launch {
+                val data = ytRepository.fetchPlaylistFromYouTube(playlist.id)
+                if (data != null && data.tracks.isNotEmpty() && _selectedPlaylist.value?.id == playlist.id) {
+                    _selectedPlaylist.value = playlist.copy(
+                        title = data.title.ifBlank { playlist.title },
+                        imageUri = playlist.imageUri ?: data.thumbnailUrl,
+                        tracks = data.tracks
+                    )
+                }
+            }
+        } else if (playlist.tracks.any { it.id.startsWith("spotify_") || it.id.startsWith("sp_") }) {
             resolveArtworkForPlaylistInBackground(playlist.id)
         }
     }

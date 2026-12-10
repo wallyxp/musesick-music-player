@@ -194,6 +194,14 @@ fun RecentlyPlayedScreen(
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
                         )
                         Spacer(modifier = Modifier.height(18.dp))
+                    } else if (appTheme == AppTheme.KENJI) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_kenji_outline),
+                            contentDescription = "No recently played songs",
+                            modifier = Modifier.size(104.dp),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
                     } else {
                         Icon(
                             imageVector = Icons.Default.MusicNote,

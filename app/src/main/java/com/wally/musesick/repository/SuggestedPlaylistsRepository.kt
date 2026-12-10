@@ -32,8 +32,20 @@ class SuggestedPlaylistsRepository(
     private val exploreFile: File
         get() = File(context.filesDir, "explore_genre_playlists.json")
 
+    private val browseCoversFile: File
+        get() = File(context.filesDir, "browse_category_covers.json")
+
+    private val artistGenresFile: File
+        get() = File(context.filesDir, "artist_genres_v1.json")
+
+    private val trackAlbumsFile: File
+        get() = File(context.filesDir, "track_albums_v1.json")
+
     private val mutex = Mutex()
     private val exploreMutex = Mutex()
+    private val browseCoversMutex = Mutex()
+    private val artistGenresMutex = Mutex()
+    private val trackAlbumsMutex = Mutex()
 
     companion object {
         const val PLAYLIST_TOP_SONGS = "suggested_top_songs"
@@ -197,9 +209,9 @@ class SuggestedPlaylistsRepository(
 
         val resolvedGenres = iTunesGenreRepository.resolveGenresForArtists(favoriteArtists)
         val genreQueries = resolvedGenres
-            .map { it.genreName }
+            .mapNotNull { ITunesGenreRepository.sanitizeGenreLabel(it.genreName) }
             .ifEmpty {
-                favoriteArtists.mapNotNull { it.subtitle?.takeIf { s -> s != "Artist" && s.isNotBlank() } }
+                favoriteArtists.mapNotNull { ITunesGenreRepository.sanitizeGenreLabel(it.subtitle) }
             }
             .distinctBy { it.lowercase() }
             .take(6)
@@ -315,6 +327,211 @@ class SuggestedPlaylistsRepository(
         combined
     }
 
+    suspend fun getCachedBrowseCategoryCovers(): Map<String, String> = withContext(Dispatchers.IO) {
+        browseCoversMutex.withLock {
+            loadBrowseCoversFromFile().first
+        }
+    }
+
+    suspend fun getOrFetchBrowseCategoryCovers(
+        categories: List<Pair<String, String>>
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val (cached, lastRefresh) = browseCoversMutex.withLock { loadBrowseCoversFromFile() }
+        val now = System.currentTimeMillis()
+        val isFresh = now - lastRefresh < 7L * 24 * 60 * 60 * 1000L
+        val missing = categories.filter { (key, _) -> cached[key.lowercase()].isNullOrBlank() }
+        if (isFresh && missing.isEmpty()) {
+            return@withContext cached
+        }
+
+        val toFetch = if (isFresh) missing else categories
+        val semaphore = Semaphore(4)
+        val fetchedPairs = coroutineScope {
+            toFetch.map { (key, query) ->
+                async {
+                    semaphore.withPermit {
+                        val url = iTunesGenreRepository.fetchCompactArtworkForQuery(query)
+                        if (!url.isNullOrBlank()) key.lowercase() to url else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        val merged = cached.toMutableMap().apply {
+            fetchedPairs.forEach { (k, v) -> put(k, v) }
+        }
+        if (merged.isNotEmpty()) {
+            browseCoversMutex.withLock {
+                saveBrowseCoversToFile(merged, now)
+            }
+        }
+        merged
+    }
+
+    private fun loadBrowseCoversFromFile(): Pair<Map<String, String>, Long> {
+        if (!browseCoversFile.exists()) return emptyMap<String, String>() to 0L
+        return try {
+            val root = JSONObject(browseCoversFile.readText())
+            val ts = root.optLong("timestamp", 0L)
+            val coversObj = root.optJSONObject("covers") ?: return emptyMap<String, String>() to ts
+            val map = mutableMapOf<String, String>()
+            val keys = coversObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = coversObj.optString(k, "").trim()
+                if (v.isNotBlank()) map[k.lowercase()] = v
+            }
+            map to ts
+        } catch (_: Exception) {
+            emptyMap<String, String>() to 0L
+        }
+    }
+
+    private fun saveBrowseCoversToFile(covers: Map<String, String>, timestamp: Long) {
+        try {
+            val root = JSONObject().apply {
+                put("timestamp", timestamp)
+                put("covers", JSONObject().apply {
+                    covers.forEach { (k, v) -> put(k, v) }
+                })
+            }
+            browseCoversFile.writeText(root.toString(2))
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun getCachedArtistGenres(): Map<String, String> = withContext(Dispatchers.IO) {
+        artistGenresMutex.withLock {
+            loadArtistGenresFromFile()
+        }
+    }
+
+    suspend fun resolveAndCacheArtistGenres(
+        artistNames: List<String>,
+        fetchMissing: Boolean = true
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val cached = artistGenresMutex.withLock { loadArtistGenresFromFile() }
+        val normalizedNames = artistNames
+            .map { ITunesGenreRepository.normalizePrimaryArtistName(it) }
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+
+        val missing = normalizedNames.filter { cached[it.lowercase()].isNullOrBlank() }.take(15)
+        if (!fetchMissing || missing.isEmpty()) {
+            return@withContext cached
+        }
+
+        val semaphore = Semaphore(4)
+        val fetched = coroutineScope {
+            missing.map { artistName ->
+                async {
+                    semaphore.withPermit {
+                        val genre = iTunesGenreRepository.fetchArtistPrimaryGenre(artistName)
+                        if (!genre.isNullOrBlank()) artistName.lowercase() to genre else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        if (fetched.isEmpty()) return@withContext cached
+
+        val merged = cached.toMutableMap().apply {
+            fetched.forEach { (k, v) -> put(k, v) }
+        }
+        artistGenresMutex.withLock {
+            saveArtistGenresToFile(merged)
+        }
+        merged
+    }
+
+    private fun loadArtistGenresFromFile(): Map<String, String> {
+        if (!artistGenresFile.exists()) return emptyMap()
+        return try {
+            val root = JSONObject(artistGenresFile.readText())
+            val map = mutableMapOf<String, String>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = ITunesGenreRepository.sanitizeGenreLabel(root.optString(k, ""))
+                if (!v.isNullOrBlank()) {
+                    map[k.lowercase()] = v
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun saveArtistGenresToFile(genres: Map<String, String>) {
+        try {
+            val root = JSONObject().apply {
+                genres.forEach { (k, v) -> put(k, v) }
+            }
+            artistGenresFile.writeText(root.toString(2))
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun getCachedTrackAlbums(): Map<String, String> = withContext(Dispatchers.IO) {
+        trackAlbumsMutex.withLock {
+            loadTrackAlbumsFromFile()
+        }
+    }
+
+    suspend fun resolveAndCacheTrackAlbums(
+        tracks: List<Triple<String, String, String>>, // (trackId, title, artist)
+        fetchMissing: Boolean = true
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val cached = trackAlbumsMutex.withLock { loadTrackAlbumsFromFile() }
+        val missing = tracks.filter { (id, _, _) -> cached[id].isNullOrBlank() }.take(10)
+        if (!fetchMissing || missing.isEmpty()) {
+            return@withContext cached
+        }
+        val semaphore = Semaphore(4)
+        val fetched = coroutineScope {
+            missing.map { (id, title, artist) ->
+                async {
+                    semaphore.withPermit {
+                        val album = iTunesGenreRepository.fetchTrackAlbumName(title, artist)
+                        if (!album.isNullOrBlank()) id to album else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        if (fetched.isEmpty()) return@withContext cached
+        val merged = cached.toMutableMap().apply {
+            fetched.forEach { (k, v) -> put(k, v) }
+        }
+        trackAlbumsMutex.withLock {
+            try {
+                val root = JSONObject().apply {
+                    merged.forEach { (k, v) -> put(k, v) }
+                }
+                trackAlbumsFile.writeText(root.toString(2))
+            } catch (_: Exception) {
+            }
+        }
+        merged
+    }
+
+    private fun loadTrackAlbumsFromFile(): Map<String, String> {
+        if (!trackAlbumsFile.exists()) return emptyMap()
+        return try {
+            val root = JSONObject(trackAlbumsFile.readText())
+            val map = mutableMapOf<String, String>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = root.optString(k, "").trim()
+                if (v.isNotBlank()) map[k] = v
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     private fun loadPlaylistsFromFile(file: File): Triple<List<Playlist>, Long, String> {
         if (!file.exists()) return Triple(emptyList(), 0L, "")
         return try {
@@ -333,7 +550,7 @@ class SuggestedPlaylistsRepository(
                         Track(
                             id = tObj.getString("id"),
                             title = tObj.getString("title"),
-                            artist = tObj.getString("artist"),
+                            artist = YouTubeRepository.cleanArtistQueryPart(tObj.getString("artist")).ifBlank { "Unknown Artist" },
                             durationMs = tObj.optLong("durationMs", 0L),
                             thumbnailUrl = tObj.optString("thumbnailUrl").ifEmpty { null },
                             audioFormat = try {

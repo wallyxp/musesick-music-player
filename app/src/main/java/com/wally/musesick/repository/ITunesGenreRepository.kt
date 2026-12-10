@@ -29,6 +29,57 @@ class ITunesGenreRepository {
         private const val ITUNES_GENRES_TREE_URL = "https://itunes.apple.com/WebObjects/MZStoreServices.woa/ws/genres?id=34"
         private const val ITUNES_RSS_TOP_SONGS = "https://itunes.apple.com/us/rss/topsongs/limit=25/genre="
         private val MZSTATIC_SIZE_REGEX = Regex("""/\d+x\d+bb\.[a-zA-Z0-9]+$""")
+        private val NON_GENRE_LABELS = setOf(
+            "artist", "band", "singer", "musician", "songwriter", "composer",
+            "channel", "podcast", "episode", "video", "song", "songs",
+            "album", "albums", "playlist", "playlists", "ep", "single",
+            "music", "youtube music", "unknown", "unknown artist", "various artists"
+        )
+        private val NON_GENRE_PATTERNS = listOf(
+            "subscribers", "monthly audience", "monthly listener",
+            "listeners", "views", "plays", "tracks"
+        )
+
+        /**
+         * Filters out YouTube Music metadata strings (such as "Artist", "Artist • 4.2M monthly audience",
+         * "1.5M subscribers") and returns a clean music genre label or null.
+         */
+        fun sanitizeGenreLabel(raw: String?): String? {
+            val cleaned = raw
+                ?.substringBefore("•")
+                ?.substringBefore("·")
+                ?.trim()
+                ?: return null
+            if (cleaned.isBlank()) return null
+            val lower = cleaned.lowercase()
+            if (lower in NON_GENRE_LABELS) return null
+            if (NON_GENRE_PATTERNS.any { lower.contains(it) }) return null
+            if (lower.all { it.isDigit() || it == '.' || it == ',' || it == 'k' || it == 'm' || it == 'b' || it == ' ' }) {
+                return null
+            }
+            return cleaned
+        }
+
+        /**
+         * Normalizes a track's artist field (e.g. "Song • Artist • 3:20" or "Artist - Topic")
+         * into a clean primary artist name for genre lookup.
+         */
+        fun normalizePrimaryArtistName(raw: String): String {
+            val parts = raw.split("•", "·")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val candidate = parts.firstOrNull { part ->
+                val l = part.lowercase()
+                l != "song" && l != "video" && l != "album" && l != "ep" && l != "single" &&
+                    !Regex("""^\d+(?::\d+)+$""").matches(l)
+            } ?: return ""
+            return candidate
+                .removeSuffix(" - Topic")
+                .substringBefore(" feat.")
+                .substringBefore(" ft.")
+                .substringBefore(",")
+                .trim()
+        }
     }
 
     @Volatile
@@ -205,6 +256,94 @@ class ITunesGenreRepository {
     private fun upgradeMzStaticImage(url: String?): String? {
         if (url.isNullOrBlank()) return null
         return MZSTATIC_SIZE_REGEX.replace(url, "/800x800bb.jpg")
+    }
+
+    /**
+     * Fetches a lightweight 200x200 album artwork URL for a genre/browse search query.
+     */
+    suspend fun fetchCompactArtworkForQuery(query: String): String? = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext null
+        try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val body = httpGet("$ITUNES_SEARCH_URL?term=$encoded&entity=song&limit=1", timeoutMs = 4500)
+                ?: return@withContext null
+            val first = JSONObject(body).optJSONArray("results")?.optJSONObject(0)
+                ?: return@withContext null
+            val raw = first.optString("artworkUrl100", "").trim()
+            if (raw.isBlank()) null
+            else MZSTATIC_SIZE_REGEX.replace(raw, "/200x200bb.jpg")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Resolves a single real primary genre for an artist name via the iTunes Search API.
+     */
+    suspend fun fetchArtistPrimaryGenre(artistName: String): String? = withContext(Dispatchers.IO) {
+        val cleanName = normalizePrimaryArtistName(artistName)
+        if (cleanName.isBlank() || cleanName.equals("Unknown Artist", ignoreCase = true)) {
+            return@withContext null
+        }
+        try {
+            val encoded = URLEncoder.encode(cleanName, "UTF-8")
+            val artistJson = httpGet("$ITUNES_SEARCH_URL?term=$encoded&entity=musicArtist&limit=3", timeoutMs = 4500)
+            if (artistJson != null) {
+                val results = JSONObject(artistJson).optJSONArray("results")
+                if (results != null && results.length() > 0) {
+                    var bestGenre: String? = null
+                    for (i in 0 until results.length()) {
+                        val obj = results.optJSONObject(i) ?: continue
+                        val resName = obj.optString("artistName", "")
+                        val candidateGenre = sanitizeGenreLabel(obj.optString("primaryGenreName", ""))
+                        if (candidateGenre != null) {
+                            if (resName.equals(cleanName, ignoreCase = true)) {
+                                return@withContext candidateGenre
+                            }
+                            if (bestGenre == null) bestGenre = candidateGenre
+                        }
+                    }
+                    if (bestGenre != null) return@withContext bestGenre
+                }
+            }
+            // Fallback: check song result if musicArtist returned generic "Music" or empty
+            val songJson = httpGet("$ITUNES_SEARCH_URL?term=$encoded&entity=song&limit=2", timeoutMs = 4500)
+            if (songJson != null) {
+                val results = JSONObject(songJson).optJSONArray("results")
+                if (results != null) {
+                    for (i in 0 until results.length()) {
+                        val obj = results.optJSONObject(i) ?: continue
+                        val candidate = sanitizeGenreLabel(obj.optString("primaryGenreName", ""))
+                        if (candidate != null) return@withContext candidate
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        null
+    }
+
+    /**
+     * Looks up a track's album/collection name via the iTunes Search API.
+     */
+    suspend fun fetchTrackAlbumName(title: String, artistName: String): String? = withContext(Dispatchers.IO) {
+        val cleanTitle = title.replace(Regex("""\s*[\(\[](?:feat\.?|ft\.?|official.*?|lyric.*?|audio|video)[\)\]]""", RegexOption.IGNORE_CASE), "").trim()
+        val cleanArtist = normalizePrimaryArtistName(artistName)
+        if (cleanTitle.isBlank()) return@withContext null
+        try {
+            val query = if (cleanArtist.isNotBlank() && !cleanArtist.equals("Unknown Artist", ignoreCase = true)) {
+                "$cleanTitle $cleanArtist"
+            } else cleanTitle
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val body = httpGet("$ITUNES_SEARCH_URL?term=$encoded&entity=song&limit=2", timeoutMs = 4500)
+                ?: return@withContext null
+            val first = JSONObject(body).optJSONArray("results")?.optJSONObject(0)
+                ?: return@withContext null
+            val collection = first.optString("collectionName", "").trim()
+            if (collection.isBlank()) null else collection
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun httpGet(urlString: String, timeoutMs: Int): String? {

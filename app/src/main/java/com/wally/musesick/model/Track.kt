@@ -60,11 +60,41 @@ data class Album(
     val browseId: String? = null
 )
 
+enum class SearchFilter(val label: String) {
+    ALL("All"),
+    SONGS("Songs"),
+    ARTISTS("Artists"),
+    ALBUMS("Albums"),
+    PLAYLISTS("Playlists")
+}
+
+enum class RecentSearchType {
+    ARTIST,
+    ALBUM,
+    SONG,
+    PLAYLIST,
+    QUERY
+}
+
+@Immutable
+data class RecentSearchItem(
+    val key: String,
+    val type: RecentSearchType,
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val artist: Artist? = null,
+    val album: Album? = null,
+    val track: Track? = null,
+    val playlist: Playlist? = null
+)
+
 @Immutable
 data class SearchResult(
     val songs: List<Track> = emptyList(),
     val artists: List<Artist> = emptyList(),
-    val albums: List<Album> = emptyList()
+    val albums: List<Album> = emptyList(),
+    val playlists: List<Playlist> = emptyList()
 )
 
 data class ArtistDetailData(

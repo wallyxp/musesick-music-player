@@ -1,12 +1,18 @@
 package com.wally.musesick.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.getValue
+import com.wally.musesick.ui.components.LocalAnimationsEnabled
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +25,7 @@ import com.wally.musesick.R
 import com.wally.musesick.ui.components.GlassBackButton
 import com.wally.musesick.ui.components.GlassBorderBrush
 import com.wally.musesick.ui.components.GlassBorderStroke
+import com.wally.musesick.ui.components.ThemedIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +109,8 @@ import com.wally.musesick.repository.SettingsRepository
 import com.wally.musesick.repository.YtAccountInfo
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
@@ -133,7 +143,7 @@ fun SettingsScreen(
     customAccentColor: Color,
     isCheckingUpdate: Boolean,
     userProfile: UserProfile = UserProfile(),
-    onOpenEditProfile: () -> Unit = {},
+    onOpenProfileMenu: () -> Unit = {},
     ytAccountInfo: YtAccountInfo? = null,
     isSyncingYtAccount: Boolean = false,
     autoSyncInterval: SettingsRepository.AutoSyncInterval = SettingsRepository.AutoSyncInterval.DAILY,
@@ -143,6 +153,8 @@ fun SettingsScreen(
     onOpenAutoSync: () -> Unit = {},
     animationsEnabled: Boolean = true,
     onToggleAnimations: (Boolean) -> Unit = {},
+    suggestedSongsEnabled: Boolean = true,
+    onToggleSuggestedSongs: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenAppTheme: () -> Unit,
@@ -234,7 +246,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onOpenEditProfile)
+                            .clickable(onClick = onOpenProfileMenu)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -371,6 +383,16 @@ fun SettingsScreen(
                             checked = animationsEnabled,
                             onCheckedChange = onToggleAnimations
                         )
+                        AppleSettingsInsetDivider()
+                        AppleSettingsSwitchRow(
+                            icon = Icons.Default.MusicNote,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Suggested Songs",
+                            subtitle = "Reels-style song discovery feed",
+                            checked = suggestedSongsEnabled,
+                            onCheckedChange = onToggleSuggestedSongs
+                        )
                     }
                 }
             }
@@ -414,6 +436,117 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         color = Color(0xFF636366)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsProfileMenuScreen(
+    userProfile: UserProfile,
+    onOpenEditProfile: () -> Unit,
+    onOpenMusesickStats: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dynamicAccent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassBackButton(onClick = onBack)
+            Spacer(modifier = Modifier.width(14.dp))
+            Text(
+                text = "Musesick Profile & Avatar",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF141416))
+                            .border(1.dp, AppleSettingsHairline, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val avatarPath = userProfile.avatarPath
+                        if (!avatarPath.isNullOrBlank()) {
+                            AsyncImage(
+                                model = File(avatarPath),
+                                contentDescription = userProfile.name,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = dynamicAccent,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = userProfile.name.ifBlank { "Guest" },
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            item {
+                Column {
+                    AppleSettingsSectionHeader("PROFILE & INSIGHTS")
+                    AppleSettingsGroup {
+                        AppleSettingsRow(
+                            icon = Icons.Default.Edit,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Edit Profile",
+                            subtitle = "Update display name & avatar photo",
+                            onClick = onOpenEditProfile
+                        )
+                        AppleSettingsInsetDivider()
+                        AppleSettingsRow(
+                            icon = Icons.Default.BarChart,
+                            iconBgColor = dynamicAccent.copy(alpha = 0.16f),
+                            iconTint = dynamicAccent,
+                            title = "Musesick Stats",
+                            subtitle = "Listening time, top artists, songs & genres",
+                            onClick = onOpenMusesickStats
+                        )
+                    }
                 }
             }
         }
@@ -508,8 +641,8 @@ fun SettingsAppThemeScreen(
                         }
                     },
                     onSelectVariant = { v -> onVariantSelected(v) },
-                    customContent = when {
-                        theme == AppTheme.DEFAULT && isThemeSelected -> {
+                    customContent = when (theme) {
+                        AppTheme.DEFAULT -> {
                             {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 val currentHour = TimeThemeHelper.getCurrentHour()
@@ -544,7 +677,7 @@ fun SettingsAppThemeScreen(
                                 }
                             }
                         }
-                        theme == AppTheme.CUSTOM_COLOR && isThemeSelected -> {
+                        AppTheme.CUSTOM_COLOR -> {
                             {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
@@ -578,7 +711,7 @@ fun SettingsAppThemeScreen(
                                 }
                             }
                         }
-                        theme == AppTheme.CUSTOM_IMAGE && isThemeSelected -> {
+                        AppTheme.CUSTOM_IMAGE -> {
                             {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 if (!customThemeImagePath.isNullOrEmpty()) {
@@ -694,31 +827,37 @@ private fun ThemeCardWithVariants(
     onSelectVariant: (String) -> Unit,
     customContent: (@Composable () -> Unit)? = null
 ) {
+    val animationsEnabled = LocalAnimationsEnabled.current
     val isAquaSelected = theme == AppTheme.AQUA && isSelected
+    val isKenjiSelected = theme == AppTheme.KENJI && isSelected
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    val cardBorder = if (isAquaSelected) {
-        BorderStroke(1.2.dp, Color(0xFF40C4FF).copy(alpha = 0.75f))
-    } else if (isSelected) {
-        BorderStroke(1.2.dp, primaryColor.copy(alpha = 0.85f))
-    } else {
-        BorderStroke(0.5.dp, AppleSettingsHairline)
+    val targetBorderColor = when {
+        isAquaSelected -> Color(0xFFE0A82E).copy(alpha = 0.75f)
+        isKenjiSelected -> Color(0xFFF5B041).copy(alpha = 0.85f)
+        isSelected -> primaryColor.copy(alpha = 0.85f)
+        else -> AppleSettingsHairline
     }
+    val animatedBorderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 240 else 0),
+        label = "theme_card_border"
+    )
+    val cardBorder = BorderStroke(if (isSelected) 1.2.dp else 0.5.dp, animatedBorderColor)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .then(
-                if (isAquaSelected) {
-                    Modifier
-                } else if (isSelected) {
-                    Modifier.background(AppleSettingsCardBg)
+            .background(AppleSettingsCardBg)
+            .border(cardBorder, RoundedCornerShape(14.dp))
+            .animateContentSize(
+                animationSpec = if (animationsEnabled) {
+                    spring(dampingRatio = 0.88f, stiffness = 420f)
                 } else {
-                    Modifier.background(AppleSettingsCardBg)
+                    androidx.compose.animation.core.snap()
                 }
             )
-            .border(cardBorder, RoundedCornerShape(14.dp))
             .clickable {
                 onSelectTheme(
                     theme,
@@ -726,41 +865,86 @@ private fun ThemeCardWithVariants(
                 )
             }
     ) {
-        // If Aqua theme is selected, the photo itself is the card background with gradient overlay
-        if (isAquaSelected) {
-            Image(
-                painter = painterResource(id = R.drawable.damegami),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-            )
-            // Left-to-right gradient to keep title and icons crisp and readable
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.88f),
-                                Color.Black.copy(alpha = 0.60f),
-                                Color.Black.copy(alpha = 0.20f)
+        // Smoothly crossfade Aqua / Kenji card backdrop when selected
+        AnimatedVisibility(
+            visible = isAquaSelected,
+            enter = fadeIn(tween(if (animationsEnabled) 320 else 0)),
+            exit = fadeOut(tween(if (animationsEnabled) 220 else 0)),
+            modifier = Modifier.matchParentSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = R.drawable.darugami),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.88f),
+                                    Color.Black.copy(alpha = 0.60f),
+                                    Color.Black.copy(alpha = 0.20f)
+                                )
                             )
                         )
-                    )
-            )
-            // Top-to-bottom vignette gradient with Aqua cyan tint
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color(0xFF001F3F).copy(alpha = 0.50f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xFF001F3F).copy(alpha = 0.50f)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = isKenjiSelected,
+            enter = fadeIn(tween(if (animationsEnabled) 320 else 0)),
+            exit = fadeOut(tween(if (animationsEnabled) 220 else 0)),
+            modifier = Modifier.matchParentSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = R.drawable.kenji_bg),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.86f),
+                                    Color.Black.copy(alpha = 0.56f),
+                                    Color.Black.copy(alpha = 0.18f)
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xFF3E2208).copy(alpha = 0.45f)
+                                )
+                            )
+                        )
+                )
+            }
         }
 
         Column(
@@ -779,7 +963,8 @@ private fun ThemeCardWithVariants(
                         .clip(CircleShape)
                         .background(
                             when {
-                                isAquaSelected -> Color(0xFF40C4FF).copy(alpha = 0.30f)
+                                isAquaSelected -> Color(0xFFE0A82E).copy(alpha = 0.30f)
+                                isKenjiSelected -> Color(0xFFF5B041).copy(alpha = 0.30f)
                                 isSelected -> primaryColor.copy(alpha = 0.25f)
                                 else -> Color.White.copy(alpha = 0.08f)
                             }
@@ -789,8 +974,14 @@ private fun ThemeCardWithVariants(
                             when {
                                 isAquaSelected -> Brush.linearGradient(
                                     listOf(
-                                        Color(0xFF40C4FF),
-                                        Color.White.copy(alpha = 0.60f)
+                                        Color(0xFFE0A82E),
+                                        Color(0xFFFFF2C2).copy(alpha = 0.65f)
+                                    )
+                                )
+                                isKenjiSelected -> Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFFF5B041),
+                                        Color(0xFFFFF3D1).copy(alpha = 0.70f)
                                     )
                                 )
                                 isSelected -> Brush.linearGradient(
@@ -813,10 +1004,21 @@ private fun ThemeCardWithVariants(
                 ) {
                     if (theme == AppTheme.AQUA) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_theme_aqua),
+                            painter = painterResource(id = R.drawable.ic_aqua_theme),
                             contentDescription = null,
                             tint = if (isSelected) {
-                                Color(0xFF40C4FF)
+                                Color(0xFFE0A82E)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else if (theme == AppTheme.KENJI) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_kenji_theme),
+                            contentDescription = null,
+                            tint = if (isSelected) {
+                                Color(0xFFF5B041)
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -858,49 +1060,95 @@ private fun ThemeCardWithVariants(
                         )
                     },
                     colors = RadioButtonDefaults.colors(
-                        selectedColor = if (isAquaSelected) Color(0xFF40C4FF) else primaryColor,
+                        selectedColor = when {
+                            isAquaSelected -> Color(0xFFE0A82E)
+                            isKenjiSelected -> Color(0xFFF5B041)
+                            else -> primaryColor
+                        },
                         unselectedColor = Color.White.copy(alpha = 0.4f)
                     )
                 )
             }
 
-            // Variant Chips if this theme has variants and is selected
-            if (isSelected && theme.availableVariants.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "SELECT PALETTE VARIANT",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = primaryColor,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(theme.availableVariants, key = { it.id }) { variantOpt ->
-                        val isVariantActive = (selectedVariant == variantOpt.id) ||
-                                (selectedVariant.isBlank() && variantOpt.id == theme.defaultVariant)
-                        FilterChip(
-                            selected = isVariantActive,
-                            onClick = { onSelectVariant(variantOpt.id) },
-                            label = {
-                                Text(
-                                    text = variantOpt.displayName,
-                                    fontWeight = if (isVariantActive) FontWeight.Bold else FontWeight.Normal
+            // Smoothly expand/collapse variants & custom theme controls
+            AnimatedVisibility(
+                visible = isSelected && theme.availableVariants.isNotEmpty(),
+                enter = if (animationsEnabled) {
+                    expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    ) + fadeIn(tween(220))
+                } else {
+                    androidx.compose.animation.EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                    ) + fadeOut(tween(150))
+                } else {
+                    androidx.compose.animation.ExitTransition.None
+                }
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "SELECT PALETTE VARIANT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = primaryColor,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(theme.availableVariants, key = { it.id }) { variantOpt ->
+                            val isVariantActive = (selectedVariant == variantOpt.id) ||
+                                    (selectedVariant.isBlank() && variantOpt.id == theme.defaultVariant)
+                            FilterChip(
+                                selected = isVariantActive,
+                                onClick = { onSelectVariant(variantOpt.id) },
+                                label = {
+                                    Text(
+                                        text = variantOpt.displayName,
+                                        fontWeight = if (isVariantActive) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = primaryColor,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primaryColor,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             )
-                        )
+                        }
                     }
                 }
             }
 
-            customContent?.invoke()
+            AnimatedVisibility(
+                visible = isSelected && customContent != null,
+                enter = if (animationsEnabled) {
+                    expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    ) + fadeIn(tween(240))
+                } else {
+                    androidx.compose.animation.EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                    ) + fadeOut(tween(160))
+                } else {
+                    androidx.compose.animation.ExitTransition.None
+                }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    customContent?.invoke()
+                }
+            }
         }
     }
 }
@@ -909,6 +1157,7 @@ private fun getThemeIcon(theme: AppTheme): ImageVector {
     return when (theme) {
         AppTheme.DEFAULT -> Icons.Default.Schedule
         AppTheme.AQUA -> Icons.Default.WaterDrop
+        AppTheme.KENJI -> Icons.Default.Pets
         AppTheme.CUSTOM_IMAGE -> Icons.Default.Wallpaper
         AppTheme.CUSTOM_COLOR -> Icons.Default.Palette
     }
@@ -979,7 +1228,7 @@ private fun AppleSettingsRow(
                 .background(iconBgColor),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            ThemedIcon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
@@ -1065,7 +1314,7 @@ private fun AppleSettingsSwitchRow(
                 .background(iconBgColor),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            ThemedIcon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
@@ -1098,12 +1347,14 @@ private fun AppleSettingsSwitchRow(
 
         Spacer(modifier = Modifier.width(8.dp))
 
+        val checkedThumbColor = if (dynamicAccent.luminance() > 0.68f) Color(0xFF141418) else Color.White
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = checkedThumbColor,
                 checkedTrackColor = dynamicAccent,
+                checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color(0xFF39393D),
                 uncheckedBorderColor = Color.Transparent

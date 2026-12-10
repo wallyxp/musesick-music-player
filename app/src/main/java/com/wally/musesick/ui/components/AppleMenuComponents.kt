@@ -163,7 +163,7 @@ fun AppleMenuIconBadge(
             .background(iconBgColor),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
+        ThemedIcon(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,

@@ -1,6 +1,7 @@
 package com.wally.musesick.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.composed
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -44,6 +47,7 @@ import androidx.compose.runtime.compositionLocalOf
 import com.wally.musesick.R
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.ui.theme.LocalAppTheme
+import com.wally.musesick.ui.theme.GoogleSansFontFamily
 import com.wally.musesick.ui.theme.NothingBorder
 import com.wally.musesick.ui.theme.NothingCard
 import com.wally.musesick.ui.theme.NothingCardElevated
@@ -58,19 +62,82 @@ import dev.chrisbanes.haze.hazeChild
 val LocalAppHazeState = compositionLocalOf<HazeState?> { null }
 val LocalAnimationsEnabled = compositionLocalOf { true }
 
+private val AquaGlassTint = Color(0x70071E33)
+private val AquaGlassBg = Color(0xFF071E33)
+private val AquaGlassSurfaceFallback = Color(0xCC071E33)
+private val AquaGlassBorderBrush = Brush.linearGradient(
+    listOf(
+        Color(0xFF4FC3F7).copy(alpha = 0.72f),
+        Color.White.copy(alpha = 0.18f),
+        Color(0xFFE5A93B).copy(alpha = 0.55f)
+    )
+)
+
+private val KenjiGlassTint = Color(0x8E190C03)
+private val KenjiGlassBg = Color(0xFF120802)
+private val KenjiGlassSurfaceFallback = Color(0xD81B0D04)
+private val KenjiGoldenBrownOverlayBrush = Brush.linearGradient(
+    listOf(
+        Color(0x45B87B22), // Rich burnished gold
+        Color(0x485A310E), // Deep chestnut amber
+        Color(0x6E201005)  // Dark roasted espresso brown
+    )
+)
+private val KenjiGlassBorderBrush = Brush.linearGradient(
+    listOf(
+        Color(0xFFD99430).copy(alpha = 0.72f),
+        Color(0xFF8C4E19).copy(alpha = 0.45f),
+        Color(0xFF422008).copy(alpha = 0.75f)
+    )
+)
+
+fun themedGlassBorder(appTheme: AppTheme): BorderStroke = when (appTheme) {
+    AppTheme.AQUA -> BorderStroke(1.dp, AquaGlassBorderBrush)
+    AppTheme.KENJI -> BorderStroke(1.dp, KenjiGlassBorderBrush)
+    else -> GlassBorderStroke
+}
+
+fun themedGlassFallbackColor(appTheme: AppTheme): Color = when (appTheme) {
+    AppTheme.AQUA -> AquaGlassSurfaceFallback
+    AppTheme.KENJI -> KenjiGlassSurfaceFallback
+    else -> Color(0xCC1C1C1E)
+}
+
 fun Modifier.frostedGlassBlur(
     hazeState: HazeState?,
     tintColor: Color = Color(0x70161618),
     blurRadius: Dp = 20.dp,
     backgroundColor: Color = Color(0xFF141416)
-): Modifier {
-    if (hazeState == null) return this
-    return this.hazeChild(state = hazeState) {
-        this.backgroundColor = backgroundColor
-        this.blurRadius = blurRadius
-        this.tints = listOf(HazeTint(tintColor))
-        this.fallbackTint = HazeTint(tintColor)
-        this.noiseFactor = 0.06f
+): Modifier = composed {
+    val appTheme = LocalAppTheme.current
+    val resolvedTint = when (appTheme) {
+        AppTheme.AQUA -> AquaGlassTint
+        AppTheme.KENJI -> KenjiGlassTint
+        else -> tintColor
+    }
+    val resolvedBg = when (appTheme) {
+        AppTheme.AQUA -> AquaGlassBg
+        AppTheme.KENJI -> KenjiGlassBg
+        else -> backgroundColor
+    }
+    val base = if (hazeState != null) {
+        this.hazeChild(state = hazeState) {
+            this.backgroundColor = resolvedBg
+            this.blurRadius = blurRadius
+            this.tints = listOf(HazeTint(resolvedTint))
+            this.fallbackTint = HazeTint(resolvedTint)
+            this.noiseFactor = 0.06f
+        }
+    } else {
+        this
+    }
+    if (appTheme == AppTheme.KENJI) {
+        base.drawWithContent {
+            drawRect(KenjiGoldenBrownOverlayBrush)
+            drawContent()
+        }
+    } else {
+        base
     }
 }
 
@@ -109,7 +176,7 @@ fun NothingPillButton(
             }
             Text(
                 text = text.uppercase(),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GoogleSansFontFamily,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 12.sp,
                 letterSpacing = 1.sp,
@@ -172,7 +239,7 @@ fun NothingFormatBadge(
     ) {
         Text(
             text = label.uppercase(),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GoogleSansFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 9.sp,
             letterSpacing = 0.8.sp,
@@ -203,8 +270,16 @@ fun GlassmorphicCircleButton(
     tint: Color = MaterialTheme.colorScheme.primary,
     isGlassmorphism: Boolean = true
 ) {
+    val appTheme = LocalAppTheme.current
+    val isAqua = appTheme == AppTheme.AQUA
+    val isKenji = appTheme == AppTheme.KENJI
     val hazeState = LocalAppHazeState.current
-    val baseBg = if (isGlassmorphism) Color(0x5218181B) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val baseBg = when {
+        !isGlassmorphism -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+        isAqua -> Color(0x58071E33)
+        isKenji -> Color(0x78190C03)
+        else -> Color(0x5218181B)
+    }
     val bg = if (isSelected) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
     } else baseBg
@@ -212,7 +287,7 @@ fun GlassmorphicCircleButton(
     val borderStroke = if (isSelected) {
         BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
     } else if (isGlassmorphism) {
-        GlassBorderStroke
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     }
@@ -243,7 +318,7 @@ fun GlassmorphicCircleButton(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            ThemedIcon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = iconTint,
@@ -251,6 +326,15 @@ fun GlassmorphicCircleButton(
             )
         }
     }
+}
+
+fun glassBackButtonDiameter(
+    appTheme: AppTheme,
+    requestedSize: Dp = 40.dp
+): Dp = if ((appTheme == AppTheme.AQUA || appTheme == AppTheme.KENJI) && requestedSize <= 42.dp) {
+    44.dp
+} else {
+    requestedSize
 }
 
 @Composable
@@ -266,18 +350,24 @@ fun GlassBackButton(
 ) {
     val appTheme = LocalAppTheme.current
     val isAqua = appTheme == AppTheme.AQUA
+    val isKenji = appTheme == AppTheme.KENJI
     val hazeState = LocalAppHazeState.current
 
-    val bg = containerColor ?: if (isGlassmorphism) Color(0x5218181B) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val bg = containerColor ?: when {
+        !isGlassmorphism -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+        isAqua -> Color(0x58071E33)
+        isKenji -> Color(0x78190C03)
+        else -> Color(0x5218181B)
+    }
     val borderStroke = if (borderColor != null) {
         BorderStroke(1.dp, borderColor)
     } else if (isGlassmorphism) {
-        GlassBorderStroke
+        themedGlassBorder(appTheme)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     }
 
-    val buttonSize = if (isAqua && size <= 42.dp) 44.dp else size
+    val buttonSize = glassBackButtonDiameter(appTheme, size)
 
     Surface(
         modifier = modifier
@@ -300,14 +390,15 @@ fun GlassBackButton(
             contentAlignment = Alignment.Center
         ) {
             if (isAqua) {
-                // Thick back icon in the middle (behind Aqua)
-                Image(
-                    painter = painterResource(id = R.drawable.aqua_back_arrow),
+                // KonoSuba Aqua hairpin-staff back arrow paired with peeking Aqua
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_aqua_back_arrow),
                     contentDescription = "Back",
+                    tint = Color.White,
                     modifier = Modifier
                         .size(24.dp)
-                        .align(Alignment.Center),
-                    colorFilter = ColorFilter.tint(Color.White)
+                        .align(Alignment.Center)
+                        .offset(x = (-3).dp)
                 )
 
                 Image(
@@ -316,6 +407,27 @@ fun GlassBackButton(
                     modifier = Modifier
                         .fillMaxHeight()
                         .align(Alignment.CenterEnd)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.FillHeight
+                )
+            } else if (isKenji) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_kenji_back_arrow),
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(21.dp)
+                        .align(Alignment.Center)
+                        .offset(x = (-7).dp)
+                )
+
+                Image(
+                    painter = painterResource(id = R.drawable.kenji_back_peeking),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 14.dp)
                         .clip(CircleShape),
                     contentScale = ContentScale.FillHeight
                 )
