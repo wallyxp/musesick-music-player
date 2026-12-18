@@ -34,8 +34,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.wally.musesick.model.Artist
 import com.wally.musesick.repository.YouTubeRepository
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -124,20 +125,13 @@ fun ArtistOnboardingScreen(
                         )
                     }
 
-                    Button(
+                    AppleMusicPrimaryButton(
                         onClick = {
                             if (isMinSelected) {
                                 onConfirmSelection(selectedArtists.toList())
                             }
                         },
                         enabled = isMinSelected,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        ),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(
@@ -208,10 +202,9 @@ fun ArtistOnboardingScreen(
                         },
                         trailingIcon = {
                             if (isSearching) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                                MetroCirclingDots(
+                                    ringSize = 20.dp,
+                                    dotRadius = 1.7.dp
                                 )
                             } else if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = {

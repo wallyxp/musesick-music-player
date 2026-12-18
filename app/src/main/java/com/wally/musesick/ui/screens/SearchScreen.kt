@@ -1,6 +1,8 @@
 package com.wally.musesick.ui.screens
 
 import com.wally.musesick.ui.components.LocalAppHazeState
+import com.wally.musesick.ui.components.MetroCirclingDots
+import com.wally.musesick.ui.components.MetroHorizontalDots
 import com.wally.musesick.ui.components.ThemedIcon
 import com.wally.musesick.ui.components.frostedGlassBlur
 import com.wally.musesick.ui.components.themedGlassBorder
@@ -33,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
+import com.wally.musesick.ui.theme.LocalAppTheme
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,7 +51,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -95,8 +99,11 @@ import com.wally.musesick.repository.YouTubeRepository
 import com.wally.musesick.ui.components.AppleMenuCardBg
 import com.wally.musesick.ui.components.AppleMenuHairline
 import com.wally.musesick.ui.components.AppleMenuMutedText
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
+import com.wally.musesick.ui.components.AppHapticKind
 import com.wally.musesick.ui.components.GlassBackButton
 import com.wally.musesick.ui.components.glassBackButtonDiameter
+import com.wally.musesick.ui.components.rememberAppHaptics
 
 private data class BrowseCategoryCard(
     val title: String,
@@ -250,13 +257,24 @@ fun SearchScreen(
                         searchResult.playlists.isNotEmpty()
 
                     if (isLoading && hasResults) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.Transparent
-                        )
+                        if (appTheme == AppTheme.METRO) {
+                            MetroHorizontalDots(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                dotColor = MaterialTheme.colorScheme.primary,
+                                dotRadius = 2.4.dp,
+                                barHeight = 10.dp
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.Transparent
+                            )
+                        }
                     }
 
                     if (isLoading && !hasResults) {
@@ -265,12 +283,16 @@ fun SearchScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.height(12.dp))
+                            MetroCirclingDots(
+                                dotColor = Color.White,
+                                ringSize = 44.dp,
+                                dotRadius = 3.2.dp
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "Searching...",
+                                text = if (appTheme == AppTheme.METRO) "searching..." else "Searching...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = AppleMenuMutedText
+                                color = if (appTheme == AppTheme.METRO) Color.White.copy(alpha = 0.72f) else AppleMenuMutedText
                             )
                         }
                     }
@@ -363,23 +385,26 @@ fun SearchScreen(
                     GlassBackButton(onClick = onBack)
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    val searchShape = RoundedCornerShape(backButtonDiameter / 2)
+                    val isMetroSearch = appTheme == AppTheme.METRO
+                    val searchShape = if (isMetroSearch) RectangleShape else RoundedCornerShape(backButtonDiameter / 2)
                     Surface(
                         shape = searchShape,
-                        color = Color.Transparent,
-                        border = themedGlassBorder(appTheme),
+                        color = if (isMetroSearch) Color.Black else Color.Transparent,
+                        border = if (isMetroSearch) BorderStroke(1.5.dp, Color.White) else themedGlassBorder(appTheme),
                         tonalElevation = 0.dp,
-                        shadowElevation = 10.dp,
+                        shadowElevation = if (isMetroSearch) 0.dp else 10.dp,
                         modifier = Modifier
                             .weight(1f)
                             .height(backButtonDiameter)
                             .padding(end = 6.dp)
                             .clip(searchShape)
-                            .frostedGlassBlur(
-                                hazeState = searchHazeState,
-                                tintColor = Color(0x7018181C),
-                                blurRadius = 24.dp
-                            )
+                            .let { mod ->
+                                if (isMetroSearch) mod else mod.frostedGlassBlur(
+                                    hazeState = searchHazeState,
+                                    tintColor = Color(0x7018181C),
+                                    blurRadius = 24.dp
+                                )
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -453,35 +478,58 @@ fun SearchScreen(
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clipToBounds()
                             .padding(bottom = 8.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(SearchFilter.entries, key = { it.name }) { filter ->
                             val selected = selectedFilter == filter
-                            Surface(
-                                onClick = { onFilterSelected(filter) },
-                                shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                border = if (selected) null else themedGlassBorder(appTheme),
-                                modifier = if (selected) {
-                                    Modifier
-                                } else {
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .frostedGlassBlur(
-                                            hazeState = searchHazeState,
-                                            tintColor = Color(0x6818181C),
-                                            blurRadius = 18.dp
-                                        )
-                                }
+                            val chipBg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                            val chipBorder = if (selected) null else themedGlassBorder(appTheme)
+                            val chipTextColor = if (selected) {
+                                com.wally.musesick.ui.components.appleAccentContrastColor(MaterialTheme.colorScheme.primary)
+                            } else {
+                                Color.White
+                            }
+                            val isMetroSearch = appTheme == AppTheme.METRO
+                            val chipShape = if (isMetroSearch) RectangleShape else CircleShape
+                            Box(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .then(
+                                        if (isMetroSearch) {
+                                            Modifier
+                                                .background(if (selected) chipBg else Color.Black)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.45f),
+                                                    shape = RectangleShape
+                                                )
+                                        } else if (selected) {
+                                            Modifier.background(chipBg)
+                                        } else {
+                                            Modifier
+                                                .frostedGlassBlur(
+                                                    hazeState = searchHazeState,
+                                                    tintColor = Color(0x6818181C),
+                                                    blurRadius = 18.dp
+                                                )
+                                                .then(
+                                                    if (chipBorder != null) Modifier.border(chipBorder, CircleShape) else Modifier
+                                                )
+                                        }
+                                    )
+                                    .clickable { onFilterSelected(filter) }
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = filter.label,
+                                    text = if (isMetroSearch) filter.label.lowercase() else filter.label,
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                                    color = chipTextColor,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -511,12 +559,14 @@ private fun SpotifyEmptySearchBody(
     ) {
         if (recentSearches.isNotEmpty()) {
             item(key = "recent_header", contentType = "header") {
+                val isMetro = appTheme == AppTheme.METRO
                 Text(
-                    text = "Recent searches",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = if (isMetro) "recent searches" else "Recent searches",
+                    fontSize = if (isMetro) 26.sp else 18.sp,
+                    fontWeight = if (isMetro) FontWeight.Light else FontWeight.Bold,
+                    letterSpacing = if (isMetro) (-0.5).sp else 0.sp,
                     color = Color.White,
-                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = if (isMetro) 16.dp else 12.dp, bottom = if (isMetro) 12.dp else 8.dp)
                 )
             }
 
@@ -540,12 +590,9 @@ private fun SpotifyEmptySearchBody(
                         .padding(top = 10.dp, bottom = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    OutlinedButton(
+                    AppleMusicSecondaryButton(
                         onClick = onClearRecentSearches,
-                        shape = CircleShape,
-                        border = BorderStroke(0.8.dp, AppleMenuHairline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "Clear recent searches",
@@ -657,14 +704,20 @@ private fun SpotifyRecentSearchRow(
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val isMetro = LocalAppTheme.current == AppTheme.METRO
+    val haptics = rememberAppHaptics()
     val isArtist = item.type == RecentSearchType.ARTIST
-    val artShape = if (isArtist) CircleShape else RoundedCornerShape(6.dp)
+    val artShape = when {
+        isMetro -> RectangleShape
+        isArtist -> CircleShape
+        else -> RoundedCornerShape(6.dp)
+    }
     val thumb = YouTubeRepository.toLowResThumbnailUrl(item.thumbnailUrl) ?: item.thumbnailUrl
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(start = 18.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -743,16 +796,18 @@ private fun SpotifyBrowseTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isMetro = LocalAppTheme.current == AppTheme.METRO
+    val tileShape = if (isMetro) RectangleShape else RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .height(94.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(tileShape)
             .background(
                 Brush.linearGradient(
                     colors = listOf(category.colorStart, category.colorEnd)
                 )
             )
-            .border(0.4.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+            .border(if (isMetro) 1.dp else 0.4.dp, Color.White.copy(alpha = if (isMetro) 0.24f else 0.14f), tileShape)
             .clickable(onClick = onClick)
     ) {
         // Signature tilted album art peeking at the bottom-right corner
@@ -763,7 +818,7 @@ private fun SpotifyBrowseTile(
                 .offset(x = 12.dp, y = 8.dp)
                 .size(64.dp)
                 .graphicsLayer { rotationZ = 24f }
-                .clip(RoundedCornerShape(6.dp))
+                .clip(if (isMetro) RectangleShape else RoundedCornerShape(6.dp))
                 .background(Color.Black.copy(alpha = 0.25f))
         ) {
             if (!category.artworkUrl.isNullOrBlank()) {
@@ -823,11 +878,12 @@ private fun SearchSuggestionsStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(suggestions, key = { "sug_$it" }) { suggestion ->
+            val isMetroSug = LocalAppTheme.current == AppTheme.METRO
             Surface(
                 onClick = { onSuggestionClick(suggestion) },
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF161618),
-                border = BorderStroke(0.5.dp, AppleMenuHairline)
+                shape = if (isMetroSug) RectangleShape else RoundedCornerShape(16.dp),
+                color = if (isMetroSug) Color.Black else Color(0xFF161618),
+                border = BorderStroke(if (isMetroSug) 1.dp else 0.5.dp, if (isMetroSug) Color.White.copy(alpha = 0.3f) else AppleMenuHairline)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
@@ -1155,6 +1211,7 @@ private fun SpotifyTopResultCard(
     }
 
     val shape = if (isCircle) CircleShape else RoundedCornerShape(8.dp)
+    val haptics = rememberAppHaptics()
 
     Box(
         modifier = Modifier
@@ -1163,7 +1220,7 @@ private fun SpotifyTopResultCard(
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF17171A))
             .border(0.6.dp, AppleMenuHairline, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1267,10 +1324,11 @@ private fun SearchPlaylistListItem(
     onClick: () -> Unit
 ) {
     val thumb = YouTubeRepository.toLowResThumbnailUrl(playlist.imageUri) ?: playlist.imageUri
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

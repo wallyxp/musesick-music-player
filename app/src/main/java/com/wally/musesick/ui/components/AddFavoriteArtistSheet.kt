@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -139,7 +138,7 @@ fun AddFavoriteArtistSheet(
                                 .height(160.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(color = dynamicAccent)
+                            MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                         }
                     }
                 }

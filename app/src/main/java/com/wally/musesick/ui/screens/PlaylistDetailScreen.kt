@@ -38,6 +38,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
@@ -58,6 +60,10 @@ import com.wally.musesick.ui.components.AppleDropdownMenu
 import com.wally.musesick.ui.components.AppleDropdownMenuItem
 import com.wally.musesick.ui.components.AppleMenuDestructiveRed
 import com.wally.musesick.ui.components.AppleMenuInsetDivider
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.LocalMetroFontSizes
+import com.wally.musesick.ui.components.rememberAppHaptics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,9 +76,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import com.wally.musesick.model.AppTheme
+import com.wally.musesick.ui.theme.LocalAppTheme
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,6 +106,13 @@ private data class DraggablePlaylistItem(
     val track: Track
 )
 
+fun isSuggestedOrReadOnlyPlaylist(playlistId: String): Boolean =
+    playlistId.startsWith("suggested_") ||
+        playlistId.startsWith("explore_") ||
+        playlistId.startsWith("VL") ||
+        playlistId.startsWith("PL") ||
+        playlistId.startsWith("RD")
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaylistDetailScreen(
@@ -115,10 +132,13 @@ fun PlaylistDetailScreen(
     onUpdateTracks: ((List<Track>) -> Unit)? = null,
     isTrackDownloaded: (Track) -> Boolean = { false },
     onEditPlaylist: () -> Unit = {},
+    isInLibrary: Boolean = true,
+    onAddToLibrary: (() -> Unit)? = null,
     onBottomReachedChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isUserCreated = !playlist.id.startsWith("suggested_")
+    val isSuggested = isSuggestedOrReadOnlyPlaylist(playlist.id)
+    val isUserCreated = !isSuggested && playlist.id != "liked_music" && playlist.id != "history"
     var showMenu by remember { mutableStateOf(false) }
     var heldIndex by remember { mutableStateOf<Int?>(null) }
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
@@ -168,6 +188,7 @@ fun PlaylistDetailScreen(
         }
     }
     val configuration = LocalConfiguration.current
+    val haptics = rememberAppHaptics()
     val heroHeight = (configuration.screenHeightDp.dp / 3).coerceIn(240.dp, 360.dp)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val rawBg = MaterialTheme.colorScheme.background
@@ -289,7 +310,7 @@ fun PlaylistDetailScreen(
                             Spacer(modifier = Modifier.height(72.dp))
                             Spacer(modifier = Modifier.height(4.dp))
 
-                            val canEdit = isUserCreated && playlist.id != "liked_music" && playlist.id != "history"
+                            val canEdit = isUserCreated
                             val subtitleText = if (canEdit) {
                                 "${localTracks.size} tracks • Hold handle to reorder"
                             } else {
@@ -319,22 +340,28 @@ fun PlaylistDetailScreen(
                                 )
                                 if (canEdit) {
                                     Spacer(modifier = Modifier.width(8.dp))
+                                    val isMetroEdit = LocalAppTheme.current == AppTheme.METRO
+                                    val editShape = if (isMetroEdit) RectangleShape else CircleShape
                                     Box(
                                         modifier = Modifier
                                             .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.18f))
+                                            .clip(editShape)
+                                            .background(if (isMetroEdit) Color.Black else Color.White.copy(alpha = 0.18f))
                                             .border(
-                                                width = 1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color.White.copy(alpha = 0.4f), Color.White.copy(alpha = 0.1f))
-                                                ),
-                                                shape = CircleShape
+                                                width = if (isMetroEdit) 1.2.dp else 1.dp,
+                                                brush = if (isMetroEdit) {
+                                                    Brush.linearGradient(listOf(Color.White, Color.White))
+                                                } else {
+                                                    Brush.linearGradient(
+                                                        listOf(Color.White.copy(alpha = 0.4f), Color.White.copy(alpha = 0.1f))
+                                                    )
+                                                },
+                                                shape = editShape
                                             )
                                             .clickable { onEditPlaylist() },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
+                                        ThemedIcon(
                                             imageVector = Icons.Default.Edit,
                                             contentDescription = "Edit Playlist",
                                             tint = Color.White,
@@ -343,6 +370,35 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (isSuggested && onAddToLibrary != null) {
+                item(key = "add_to_library_bar") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
+                    ) {
+                        AppleMusicSecondaryButton(
+                            onClick = { if (!isInLibrary) onAddToLibrary() },
+                            enabled = !isInLibrary,
+                            tinted = !isInLibrary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = if (isInLibrary) Icons.Default.Check else Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isInLibrary) "Added to Library" else "Add to Library",
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -393,8 +449,8 @@ fun PlaylistDetailScreen(
                                 scaleX = zoomScale
                                 scaleY = zoomScale
                             }
-                            .clickable { onTrackClick(track, localTracks.map { it.track }) },
-                        shape = RoundedCornerShape(12.dp),
+                            .clickable { haptics.trigger(AppHapticKind.CLICK) { onTrackClick(track, localTracks.map { it.track }) } },
+                        shape = if (LocalAppTheme.current == AppTheme.METRO) RectangleShape else RoundedCornerShape(12.dp),
                         color = if (isTargeted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f) else Color.Transparent,
                         tonalElevation = if (isTargeted) 6.dp else 0.dp,
                         shadowElevation = if (isTargeted) 8.dp else 0.dp
@@ -415,6 +471,7 @@ fun PlaylistDetailScreen(
                                                 onDragStart = {
                                                     val currentIdx = localTracks.indexOfFirst { it.sessionKey == itemWrapper.sessionKey }
                                                     if (currentIdx != -1) {
+                                                        haptics.perform(AppHapticKind.LONG_PRESS)
                                                         isDraggingActive = true
                                                         heldIndex = currentIdx
                                                         draggingIndex = currentIdx
@@ -434,10 +491,12 @@ fun PlaylistDetailScreen(
                                                             dragOffsetY -= (targetIdx - currentDragIdx) * itemHeightPx
                                                             draggingIndex = targetIdx
                                                             heldIndex = targetIdx
+                                                            haptics.perform(AppHapticKind.SEGMENT_TICK)
                                                         }
                                                     }
                                                 },
                                                 onDragEnd = {
+                                                    haptics.perform(AppHapticKind.TICK)
                                                     val finalTracks = localTracks.map { it.track }
                                                     heldIndex = null
                                                     draggingIndex = null
@@ -477,10 +536,11 @@ fun PlaylistDetailScreen(
                             )
 
                             // Thumbnail
+                            val isMetroItem = LocalAppTheme.current == AppTheme.METRO
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .size(if (isMetroItem) 50.dp else 44.dp)
+                                    .clip(if (isMetroItem) RectangleShape else RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -504,11 +564,20 @@ fun PlaylistDetailScreen(
                             Spacer(modifier = Modifier.width(12.dp))
 
                             // Track info
-                            Column(modifier = Modifier.weight(1f)) {
+                            val metroFontSizes = LocalMetroFontSizes.current
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clipToBounds()
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = track.title,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        style = if (isMetroItem) {
+                                            MaterialTheme.typography.bodyLarge.copy(fontSize = metroFontSizes.listTitleSp.sp)
+                                        } else {
+                                            MaterialTheme.typography.bodyLarge
+                                        },
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                                         maxLines = 1,
@@ -527,7 +596,11 @@ fun PlaylistDetailScreen(
                                 }
                                 Text(
                                     text = "${track.artist} • ${track.audioFormat.label}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = if (isMetroItem) {
+                                        MaterialTheme.typography.bodySmall.copy(fontSize = metroFontSizes.listSubtitleSp.sp)
+                                    } else {
+                                        MaterialTheme.typography.bodySmall
+                                    },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -628,36 +701,41 @@ fun PlaylistDetailScreen(
                 .padding(top = statusBarTop + 8.dp, end = 20.dp)
                 .align(Alignment.TopEnd)
         ) {
-            val optBorder = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.45f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.32f)
+            val isMetroTopOpt = LocalAppTheme.current == AppTheme.METRO
+            val optBorder = if (isMetroTopOpt) {
+                androidx.compose.foundation.BorderStroke(1.7.dp, Color.White)
+            } else {
+                androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.32f)
+                        )
                     )
                 )
-            )
+            }
             androidx.compose.material3.Surface(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(if (isMetroTopOpt) 38.dp else 40.dp)
                     .clip(CircleShape)
                     .clickable { showMenu = true },
                 shape = CircleShape,
-                color = Color(0x3D1A1A1A),
+                color = if (isMetroTopOpt) Color.Black else Color(0x3D1A1A1A),
                 border = optBorder,
                 tonalElevation = 0.dp,
-                shadowElevation = 8.dp
+                shadowElevation = if (isMetroTopOpt) 0.dp else 8.dp
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "Playlist Options",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isMetroTopOpt) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (isMetroTopOpt) 18.dp else 20.dp)
                     )
                 }
             }
@@ -666,6 +744,17 @@ fun PlaylistDetailScreen(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false }
             ) {
+                if (isSuggested && onAddToLibrary != null) {
+                    AppleDropdownMenuItem(
+                        text = if (isInLibrary) "Added to Library" else "Add to Library",
+                        icon = if (isInLibrary) Icons.Default.Check else Icons.Default.Add,
+                        onClick = {
+                            showMenu = false
+                            if (!isInLibrary) onAddToLibrary()
+                        }
+                    )
+                    AppleMenuInsetDivider(startPadding = 54.dp)
+                }
                 if (isUserCreated) {
                     AppleDropdownMenuItem(
                         text = "Edit Playlist",

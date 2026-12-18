@@ -31,6 +31,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
+import com.wally.musesick.model.AppTheme
+import com.wally.musesick.ui.theme.LocalAppTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -39,8 +42,8 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +52,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.wally.musesick.ui.components.AppleDropdownMenu
 import com.wally.musesick.ui.components.AppleMenuHairline
+import com.wally.musesick.ui.components.AppleMusicDialog
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -142,13 +148,12 @@ fun MusesickStatsScreen(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        AppleMusicDialog(
             onDismissRequest = { showClearConfirm = false },
-            containerColor = AppleMenuBg,
-            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Reset Stats?",
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -156,22 +161,25 @@ fun MusesickStatsScreen(
             text = {
                 Text(
                     text = "This clears all recorded play counts and listening history.",
+                    fontSize = 14.sp,
                     color = AppleMenuMutedText
                 )
             },
             confirmButton = {
-                TextButton(
+                AppleMusicPrimaryButton(
                     onClick = {
                         showClearConfirm = false
                         onClearStats()
-                    }
+                    },
+                    containerColor = AppleMenuDestructiveRed,
+                    contentColor = Color.White
                 ) {
-                    Text("Reset", color = AppleMenuDestructiveRed, fontWeight = FontWeight.SemiBold)
+                    Text("Reset", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", color = AppleMenuMutedText)
+                AppleMusicSecondaryButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel", fontWeight = FontWeight.Medium)
                 }
             }
         )
@@ -216,31 +224,40 @@ fun MusesickStatsScreen(
         containerColor = bgColor,
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
+            val isMetroStats = LocalAppTheme.current == AppTheme.METRO
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+                    .padding(
+                        start = if (isMetroStats) 20.dp else 16.dp,
+                        end = if (isMetroStats) 20.dp else 16.dp,
+                        top = if (isMetroStats) 14.dp else 10.dp,
+                        bottom = if (isMetroStats) 10.dp else 8.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassBackButton(onClick = onBack)
                 Spacer(modifier = Modifier.width(14.dp))
                 Text(
-                    text = "Stats",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = if (isMetroStats) "musesick stats" else "Stats",
+                    style = if (isMetroStats) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+                    fontWeight = if (isMetroStats) FontWeight.Light else FontWeight.Bold,
+                    letterSpacing = if (isMetroStats) (-0.8).sp else 0.sp,
                     color = onBgColor,
                     modifier = Modifier.weight(1f)
                 )
 
                 // Year selector placed cleanly in top-right corner
                 Box {
+                    val isMetroYear = LocalAppTheme.current == AppTheme.METRO
+                    val yearShape = if (isMetroYear) RectangleShape else CircleShape
                     Row(
                         modifier = Modifier
                             .height(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                            .border(0.6.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+                            .clip(yearShape)
+                            .background(if (isMetroYear) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .border(if (isMetroYear) 1.2.dp else 0.6.dp, if (isMetroYear) Color.White.copy(alpha = 0.6f) else accentColor.copy(alpha = 0.35f), yearShape)
                             .clickable { showYearMenu = true }
                             .padding(start = 14.dp, end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -359,7 +376,7 @@ fun MusesickStatsScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = accentColor)
+                    MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                 }
             } else if (stats.totalStreams == 0) {
                 // Centered empty message directly on theme background with zero container/box
@@ -400,26 +417,27 @@ fun MusesickStatsScreen(
                             stats.selectedMonthIndex == null -> " in ${stats.selectedYear}."
                             else -> " in ${stats.periodLabel}."
                         }
+                        val isMetroHero = LocalAppTheme.current == AppTheme.METRO
                         val statement = buildAnnotatedString {
-                            withStyle(SpanStyle(color = mutedColor.copy(alpha = 0.85f), fontWeight = FontWeight.Bold)) {
-                                append("You listened for ")
+                            withStyle(SpanStyle(color = mutedColor.copy(alpha = 0.85f), fontWeight = if (isMetroHero) FontWeight.Light else FontWeight.Bold)) {
+                                append(if (isMetroHero) "you listened for " else "You listened for ")
                             }
-                            withStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold)) {
+                            withStyle(SpanStyle(color = accentColor, fontWeight = if (isMetroHero) FontWeight.Normal else FontWeight.Bold)) {
                                 append("$formattedMins ${if (stats.totalMinutes == 1) "minute" else "minutes"}")
                             }
-                            withStyle(SpanStyle(color = mutedColor.copy(alpha = 0.85f), fontWeight = FontWeight.Bold)) {
-                                append(suffix)
+                            withStyle(SpanStyle(color = mutedColor.copy(alpha = 0.85f), fontWeight = if (isMetroHero) FontWeight.Light else FontWeight.Bold)) {
+                                append(suffix.lowercase())
                             }
                         }
                         Text(
                             text = statement,
                             style = TextStyle(
-                                fontSize = 28.sp,
-                                lineHeight = 33.sp,
-                                letterSpacing = (-0.4).sp,
+                                fontSize = if (isMetroHero) 32.sp else 28.sp,
+                                lineHeight = if (isMetroHero) 38.sp else 33.sp,
+                                letterSpacing = if (isMetroHero) (-0.8).sp else (-0.4).sp,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false)
                             ),
-                            modifier = Modifier.padding(start = 20.dp, end = 24.dp, bottom = 26.dp)
+                            modifier = Modifier.padding(start = 20.dp, end = 24.dp, bottom = if (isMetroHero) 30.dp else 26.dp)
                         )
                     }
 
@@ -638,19 +656,20 @@ private fun ReplaySectionHeader(
     title: String,
     onClick: (() -> Unit)?
 ) {
+    val isMetroHeader = LocalAppTheme.current == AppTheme.METRO
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 2.dp),
+            .padding(horizontal = 20.dp, vertical = if (isMetroHeader) 6.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = title,
+            text = if (isMetroHeader) title.lowercase() else title,
             style = TextStyle(
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp,
+                fontSize = if (isMetroHeader) 26.sp else 21.sp,
+                fontWeight = if (isMetroHeader) FontWeight.Light else FontWeight.Bold,
+                letterSpacing = if (isMetroHeader) (-0.5).sp else (-0.3).sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             color = MaterialTheme.colorScheme.onBackground
@@ -677,13 +696,15 @@ private fun AppleReplayArtistCard(
     val thumb = YouTubeRepository.toHighResThumbnailUrl(stat.thumbnailUrl) ?: stat.thumbnailUrl
     val formattedMins = NumberFormat.getNumberInstance().format(stat.minutes)
 
+    val isMetro = LocalAppTheme.current == AppTheme.METRO
+    val tileShape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .width(226.dp)
             .height(282.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .clip(tileShape)
+            .background(if (isMetro) Color(0xFF0C0C0C) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .border(if (isMetro) 1.dp else 0.5.dp, Color.White.copy(alpha = if (isMetro) 0.24f else 0.14f), tileShape)
             .clickable(onClick = onClick)
     ) {
         if (!thumb.isNullOrBlank()) {
@@ -727,11 +748,12 @@ private fun AppleReplayArtistCard(
                 )
         )
 
+        val isMetroRank = LocalAppTheme.current == AppTheme.METRO
         Text(
             text = "$rank",
             style = TextStyle(
-                fontSize = 35.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = if (isMetroRank) 40.sp else 35.sp,
+                fontWeight = if (isMetroRank) FontWeight.ExtraLight else FontWeight.Bold,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             color = Color.White,
@@ -924,6 +946,8 @@ private fun AppleReplayAlbumCard(
     val cover = YouTubeRepository.toHighResThumbnailUrl(stat.thumbnailUrl) ?: stat.thumbnailUrl
     val formattedMins = NumberFormat.getNumberInstance().format(stat.minutes)
 
+    val isMetro = LocalAppTheme.current == AppTheme.METRO
+    val albumShape = if (isMetro) RectangleShape else RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
             .width(168.dp)
@@ -932,9 +956,9 @@ private fun AppleReplayAlbumCard(
         Box(
             modifier = Modifier
                 .size(168.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                .clip(albumShape)
+                .background(if (isMetro) Color(0xFF0C0C0C) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .border(if (isMetro) 1.dp else 0.5.dp, Color.White.copy(alpha = if (isMetro) 0.24f else 0.14f), albumShape),
             contentAlignment = Alignment.Center
         ) {
             if (!cover.isNullOrBlank()) {
@@ -1021,13 +1045,15 @@ private fun AppleReplayGenreCard(
     rank: Int,
     genre: GenreStat
 ) {
+    val isMetro = LocalAppTheme.current == AppTheme.METRO
+    val genreShape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp)
     val pct = "${(genre.percentage * 100).toInt()}%"
     Column(
         modifier = Modifier
             .width(156.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-            .border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .clip(genreShape)
+            .background(if (isMetro) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .border(if (isMetro) 1.dp else 0.6.dp, if (isMetro) Color.White.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), genreShape)
             .padding(14.dp)
     ) {
         Text(
@@ -1080,10 +1106,8 @@ private fun ReplaySeeAllDialog(
         ReplayDetailSection.ALBUMS -> "Your Top Albums"
     }
 
-    AlertDialog(
+    AppleMusicDialog(
         onDismissRequest = onDismiss,
-        containerColor = AppleMenuBg,
-        shape = RoundedCornerShape(20.dp),
         title = {
             Column {
                 Text(
@@ -1213,8 +1237,8 @@ private fun ReplaySeeAllDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            AppleMusicPrimaryButton(onClick = onDismiss) {
+                Text("Done", fontWeight = FontWeight.SemiBold)
             }
         }
     )

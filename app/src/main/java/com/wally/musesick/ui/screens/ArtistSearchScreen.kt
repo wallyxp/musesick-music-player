@@ -36,14 +36,16 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.GlassBackButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -164,7 +166,7 @@ fun ArtistSearchScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Searching artists for \"$searchQuery\"...",
@@ -268,11 +270,10 @@ fun ArtistSearchScreen(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             if (isAlreadyAdded) {
-                                FilledTonalButton(
+                                AppleMusicSecondaryButton(
                                     onClick = { /* already added */ },
                                     enabled = false,
-                                    shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
@@ -283,10 +284,9 @@ fun ArtistSearchScreen(
                                     Text("Added", style = MaterialTheme.typography.labelMedium)
                                 }
                             } else {
-                                Button(
+                                AppleMusicPrimaryButton(
                                     onClick = { onAddArtist(artist) },
-                                    shape = RoundedCornerShape(20.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Add,
@@ -294,7 +294,7 @@ fun ArtistSearchScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add", style = MaterialTheme.typography.labelMedium)
+                                    Text("Add", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

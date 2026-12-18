@@ -19,8 +19,8 @@ import com.wally.musesick.model.ArtistStat
 import com.wally.musesick.model.AudioFormat
 import com.wally.musesick.model.DailyListeningBar
 import com.wally.musesick.model.GenreStat
+import com.wally.musesick.model.MetroFontSizes
 import com.wally.musesick.model.MusesickStatsUiState
-import com.wally.musesick.model.NewSongReelItem
 import com.wally.musesick.model.PlaybackState
 import com.wally.musesick.model.PlaybackStatus
 import com.wally.musesick.model.RecentSearchItem
@@ -41,6 +41,7 @@ import com.wally.musesick.model.YouTubePlaylistData
 import com.wally.musesick.repository.PlaylistRepository
 import com.wally.musesick.repository.FavoriteArtistsRepository
 import com.wally.musesick.repository.ITunesGenreRepository
+import com.wally.musesick.repository.LocalRecommendationEngine
 import com.wally.musesick.repository.RecentlyPlayedRepository
 import com.wally.musesick.repository.SearchHistoryRepository
 import com.wally.musesick.repository.SettingsRepository
@@ -92,6 +93,7 @@ enum class ScreenState {
     RECENTLY_PLAYED,
     SETTINGS,
     SETTINGS_APP_THEME,
+    SETTINGS_METRO_FONTS,
     SETTINGS_AUTO_SYNC,
     SETTINGS_PROFILE_MENU,
     SETTINGS_EDIT_PROFILE,
@@ -115,6 +117,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = SettingsRepository(application)
     private val playCountRepository = PlayCountRepository(application)
     private val suggestedPlaylistsRepository = SuggestedPlaylistsRepository(application, ytRepository, playCountRepository)
+    private val localRecommendationEngine = LocalRecommendationEngine()
     private val iTunesGenreRepository = ITunesGenreRepository()
     private val lyricsRepository = LyricsRepository(java.io.File(application.cacheDir, "lyrics_cache"))
     private val animatedArtworkRepository = AnimatedArtworkRepository(application)
@@ -175,8 +178,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _animationsEnabled = MutableStateFlow(settingsRepository.isAnimationsEnabled())
     val animationsEnabled: StateFlow<Boolean> = _animationsEnabled.asStateFlow()
 
-    private val _suggestedSongsEnabled = MutableStateFlow(settingsRepository.isSuggestedSongsEnabled())
-    val suggestedSongsEnabled: StateFlow<Boolean> = _suggestedSongsEnabled.asStateFlow()
+    private val _hapticsEnabled = MutableStateFlow(settingsRepository.isHapticsEnabled()).also {
+        com.wally.musesick.ui.components.AppHapticsState.enabled = it.value
+    }
+    val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
+
+    private val _liveTilesEnabled = MutableStateFlow(settingsRepository.isLiveTilesEnabled())
+    val liveTilesEnabled: StateFlow<Boolean> = _liveTilesEnabled.asStateFlow()
+
+    private val _liveTileDurationSec = MutableStateFlow(settingsRepository.getLiveTileIntervalSeconds())
+    val liveTileDurationSec: StateFlow<Float> = _liveTileDurationSec.asStateFlow()
+
+    private val _panoramaHeaderMode = MutableStateFlow(settingsRepository.getPanoramaHeaderMode())
+    val panoramaHeaderMode: StateFlow<com.wally.musesick.model.PanoramaHeaderMode> = _panoramaHeaderMode.asStateFlow()
+
+    private val _panoramaCustomText = MutableStateFlow(settingsRepository.getPanoramaCustomText())
+    val panoramaCustomText: StateFlow<String> = _panoramaCustomText.asStateFlow()
+
+    private val _wallpaperOpacity = MutableStateFlow(settingsRepository.getWallpaperOpacity())
+    val wallpaperOpacity: StateFlow<Float> = _wallpaperOpacity.asStateFlow()
+
+    private val _metroFontSizes = MutableStateFlow(settingsRepository.getMetroFontSizes())
+    val metroFontSizes: StateFlow<MetroFontSizes> = _metroFontSizes.asStateFlow()
+
+    private val _wifiAudioQuality = MutableStateFlow(settingsRepository.getWifiAudioQuality())
+    val wifiAudioQuality: StateFlow<SettingsRepository.AudioQualityPreset> = _wifiAudioQuality.asStateFlow()
+
+    private val _mobileAudioQuality = MutableStateFlow(settingsRepository.getMobileAudioQuality())
+    val mobileAudioQuality: StateFlow<SettingsRepository.AudioQualityPreset> = _mobileAudioQuality.asStateFlow()
 
     private val _loadingArtistRadioId = MutableStateFlow<String?>(null)
     val loadingArtistRadioId: StateFlow<String?> = _loadingArtistRadioId.asStateFlow()
@@ -205,20 +234,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSuggestedPlaylistsLoading = MutableStateFlow(false)
     val isSuggestedPlaylistsLoading: StateFlow<Boolean> = _isSuggestedPlaylistsLoading.asStateFlow()
 
-    // New Songs Reels State
-    private val _newSongReels = MutableStateFlow<List<NewSongReelItem>>(emptyList())
-    val newSongReels: StateFlow<List<NewSongReelItem>> = _newSongReels.asStateFlow()
-
-    private val _isNewSongsLoading = MutableStateFlow(false)
-    val isNewSongsLoading: StateFlow<Boolean> = _isNewSongsLoading.asStateFlow()
-
-    private val _isLoadingMoreNewSongs = MutableStateFlow(false)
-    val isLoadingMoreNewSongs: StateFlow<Boolean> = _isLoadingMoreNewSongs.asStateFlow()
-
-    private var newSongsPage = 0
-    private val resolvingReelKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private val resolvedReelCache = ConcurrentHashMap<String, NewSongReelItem>()
-
     // Recently Played State
     private val _recentlyPlayed = MutableStateFlow<List<Track>>(emptyList())
     val recentlyPlayed: StateFlow<List<Track>> = _recentlyPlayed.asStateFlow()
@@ -240,6 +255,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _downloadProgress = MutableStateFlow<Float?>(null)
     val downloadProgress: StateFlow<Float?> = _downloadProgress.asStateFlow()
+
+    private val _downloadedApkFile = MutableStateFlow<java.io.File?>(null)
+    val downloadedApkFile: StateFlow<java.io.File?> = _downloadedApkFile.asStateFlow()
+
+    private val _canInstallPackages = MutableStateFlow(checkCanRequestPackageInstalls())
+    val canInstallPackages: StateFlow<Boolean> = _canInstallPackages.asStateFlow()
 
     private val _updateToastMessage = MutableStateFlow<String?>(null)
     val updateToastMessage: StateFlow<String?> = _updateToastMessage.asStateFlow()
@@ -450,6 +471,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var suggestionsJob: Job? = null
     private var detailReturnScreen: ScreenState? = null
+    private var statsReturnScreen: ScreenState = ScreenState.SETTINGS_PROFILE_MENU
 
     private fun isNetworkConnected(): Boolean {
         return try {
@@ -735,6 +757,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openMusesickStats() {
+        val prev = _currentScreen.value
+        if (prev != ScreenState.SETTINGS_STATS) {
+            statsReturnScreen = prev
+        }
         _currentScreen.value = ScreenState.SETTINGS_STATS
         val cal = java.util.Calendar.getInstance()
         val year = _musesickStats.value.selectedYear ?: cal.get(java.util.Calendar.YEAR)
@@ -1718,6 +1744,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _currentScreen.value = ScreenState.SETTINGS
                 true
             }
+            ScreenState.SETTINGS_METRO_FONTS -> {
+                _currentScreen.value = ScreenState.SETTINGS
+                true
+            }
             ScreenState.SETTINGS_AUTO_SYNC -> {
                 _currentScreen.value = ScreenState.SETTINGS
                 true
@@ -1727,7 +1757,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 true
             }
             ScreenState.SETTINGS_STATS -> {
-                _currentScreen.value = ScreenState.SETTINGS_PROFILE_MENU
+                _currentScreen.value = statsReturnScreen
                 true
             }
             ScreenState.SETTINGS_PROFILE_MENU -> {
@@ -1790,6 +1820,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSettings() {
         if (_currentScreen.value == ScreenState.SETTINGS ||
             _currentScreen.value == ScreenState.SETTINGS_APP_THEME ||
+            _currentScreen.value == ScreenState.SETTINGS_METRO_FONTS ||
             _currentScreen.value == ScreenState.SETTINGS_AUTO_SYNC
         ) {
             _currentScreen.value = ScreenState.HOME
@@ -1799,6 +1830,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAppThemeSettings() {
         _currentScreen.value = ScreenState.SETTINGS_APP_THEME
+    }
+
+    fun openMetroFontSizesSettings() {
+        _currentScreen.value = ScreenState.SETTINGS_METRO_FONTS
     }
 
     fun openAutoSyncSettings() {
@@ -1851,7 +1886,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (savedPath != null) {
                 settingsRepository.setCustomThemeImagePath(savedPath)
                 _customThemeImagePath.value = savedPath
-                setAppTheme(AppTheme.CUSTOM_IMAGE)
+                if (_appTheme.value == AppTheme.METRO) {
+                    setAppTheme(AppTheme.METRO, "custom_image")
+                } else {
+                    setAppTheme(AppTheme.CUSTOM_IMAGE)
+                }
             }
         }
     }
@@ -1861,9 +1900,57 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _animationsEnabled.value = enabled
     }
 
-    fun setSuggestedSongsEnabled(enabled: Boolean) {
-        settingsRepository.setSuggestedSongsEnabled(enabled)
-        _suggestedSongsEnabled.value = enabled
+    fun setHapticsEnabled(enabled: Boolean) {
+        settingsRepository.setHapticsEnabled(enabled)
+        _hapticsEnabled.value = enabled
+        com.wally.musesick.ui.components.AppHapticsState.enabled = enabled
+    }
+
+    fun setLiveTilesEnabled(enabled: Boolean) {
+        settingsRepository.setLiveTilesEnabled(enabled)
+        _liveTilesEnabled.value = enabled
+    }
+
+    fun setLiveTileDurationSec(seconds: Float) {
+        val rounded = (kotlin.math.round(seconds * 10f) / 10f).coerceIn(1.0f, 15.0f)
+        settingsRepository.setLiveTileIntervalSeconds(rounded)
+        _liveTileDurationSec.value = rounded
+    }
+
+    fun setPanoramaHeaderMode(mode: com.wally.musesick.model.PanoramaHeaderMode) {
+        settingsRepository.setPanoramaHeaderMode(mode)
+        _panoramaHeaderMode.value = mode
+    }
+
+    fun setPanoramaCustomText(text: String) {
+        settingsRepository.setPanoramaCustomText(text)
+        _panoramaCustomText.value = text
+    }
+
+    fun setWallpaperOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0f, 1f)
+        settingsRepository.setWallpaperOpacity(clamped)
+        _wallpaperOpacity.value = clamped
+    }
+
+    fun updateMetroFontSizes(sizes: MetroFontSizes) {
+        val clamped = sizes.clamped()
+        settingsRepository.setMetroFontSizes(clamped)
+        _metroFontSizes.value = clamped
+    }
+
+    fun resetMetroFontSizes() {
+        _metroFontSizes.value = settingsRepository.resetMetroFontSizes()
+    }
+
+    fun setWifiAudioQuality(preset: SettingsRepository.AudioQualityPreset) {
+        settingsRepository.setWifiAudioQuality(preset)
+        _wifiAudioQuality.value = preset
+    }
+
+    fun setMobileAudioQuality(preset: SettingsRepository.AudioQualityPreset) {
+        settingsRepository.setMobileAudioQuality(preset)
+        _mobileAudioQuality.value = preset
     }
 
     fun refreshSuggestedPlaylists(force: Boolean = false) {
@@ -1924,8 +2011,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _isLoadingMoreSuggestedAlbums.value = true
             try {
                 val fetched = withContext(Dispatchers.IO) {
-                    val genres = resolveUserGenreNames(favs)
-                    ytRepository.fetchSuggestedAlbums(favs, genres, page = 0)
+                    val taste = buildCurrentTasteProfile()
+                    val genres = localRecommendationEngine.rankGenresWithThompsonSampling(
+                        resolveUserGenreNames(favs),
+                        taste
+                    )
+                    val rawAlbums = ytRepository.fetchSuggestedAlbums(favs, genres, page = 0)
+                    localRecommendationEngine.rankAlbums(rawAlbums, taste)
                 }
                 if (fetched.isNotEmpty()) {
                     _suggestedAlbums.value = fetched
@@ -1949,8 +2041,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val page = suggestedAlbumsPage++
             try {
                 val freshBatch = withContext(Dispatchers.IO) {
-                    val genres = resolveUserGenreNames(favs)
-                    ytRepository.fetchSuggestedAlbums(favs, genres, page = page)
+                    val taste = buildCurrentTasteProfile()
+                    val genres = localRecommendationEngine.rankGenresWithThompsonSampling(
+                        resolveUserGenreNames(favs),
+                        taste
+                    )
+                    val rawAlbums = ytRepository.fetchSuggestedAlbums(favs, genres, page = page)
+                    localRecommendationEngine.rankAlbums(rawAlbums, taste)
                 }
                 val current = _suggestedAlbums.value
                 val existingIds = current.map { it.browseId ?: it.id }.toMutableSet()
@@ -1990,64 +2087,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadNewSongsIfNeeded(force: Boolean = false) {
-        if (_isOffline.value) return
-        if (_isNewSongsLoading.value) return
-        if (!force && _newSongReels.value.isNotEmpty()) return
-
-        viewModelScope.launch(coroutineExceptionHandler) {
-            _isNewSongsLoading.value = true
-            if (force) {
-                newSongsPage = 0
-            }
-            try {
-                val batch = fetchNewSongsBatch(page = 0)
-                if (batch.isNotEmpty()) {
-                    val items = batch.map { track ->
-                        resolvedReelCache[track.id] ?: NewSongReelItem(track = track)
-                    }
-                    _newSongReels.value = items
-                    newSongsPage = 1
-                    ensureReelMediaResolved(0)
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                _isNewSongsLoading.value = false
-            }
-        }
-    }
-
-    fun loadMoreNewSongs() {
-        if (_isOffline.value || _isLoadingMoreNewSongs.value || _isNewSongsLoading.value) return
-
-        viewModelScope.launch(coroutineExceptionHandler) {
-            _isLoadingMoreNewSongs.value = true
-            val page = newSongsPage++
-            try {
-                val existingIds = _newSongReels.value.map { it.track.id }.toSet()
-                val existingKeys = _newSongReels.value.map {
-                    "${it.track.title.lowercase()}|${it.track.artist.lowercase()}"
-                }.toSet()
-                val batch = fetchNewSongsBatch(page = page)
-                    .filter { t ->
-                        val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
-                        t.id !in existingIds && sig !in existingKeys
-                    }
-                if (batch.isNotEmpty()) {
-                    val additions = batch.map { track ->
-                        resolvedReelCache[track.id] ?: NewSongReelItem(track = track)
-                    }
-                    _newSongReels.value = _newSongReels.value + additions
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                _isLoadingMoreNewSongs.value = false
-            }
-        }
-    }
-
     private suspend fun resolveUserGenreNames(favs: List<Artist>): List<String> {
         val out = mutableListOf<String>()
         val seen = mutableSetOf<String>()
@@ -2083,152 +2122,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return out
     }
 
-    private suspend fun fetchNewSongsBatch(page: Int): List<Track> = withContext(Dispatchers.IO) {
+    private suspend fun buildCurrentTasteProfile(): LocalRecommendationEngine.TasteProfile {
+        val sessions = playCountRepository.getAllSessions()
+        val records = playCountRepository.getAllPlayRecords()
         val favs = _favoriteArtists.value
-        val userGenres = resolveUserGenreNames(favs)
-        val combined = mutableListOf<Track>()
-
-        // Mix already-fetched Suggested "Recent Releases" (built from user's favorite artists) on page 0
-        if (page == 0) {
-            val cachedNewRel = _suggestedPlaylists.value
-                .firstOrNull { it.id == SuggestedPlaylistsRepository.PLAYLIST_NEW_RELEASES }
-                ?.tracks
-                .orEmpty()
-            combined.addAll(cachedNewRel.filter { !it.isVideo && it.id.isNotBlank() })
-        }
-
-        // Pull fresh new releases strictly within the user's favourite artists & genres
-        combined.addAll(ytRepository.fetchNewSongsFeed(favs, userGenres, page))
-
-        // Enrich with iTunes top songs chart strictly for user's resolved genres
-        try {
-            val genres = iTunesGenreRepository.resolveGenresForArtists(favs.take(6))
-            if (genres.isNotEmpty()) {
-                val chosen = genres[page % genres.size]
-                val chartPlaylist = iTunesGenreRepository.fetchTopSongsPlaylistForGenre(
-                    genreId = chosen.genreId,
-                    genreName = chosen.genreName
-                )
-                combined.addAll(chartPlaylist?.tracks.orEmpty())
-            }
-        } catch (_: Exception) {
-        }
-
-        val seenIds = mutableSetOf<String>()
-        val seenSig = mutableSetOf<String>()
-        combined.filter { t ->
-            val sig = "${t.title.lowercase()}|${t.artist.lowercase()}"
-            t.id.isNotBlank() && t.title.isNotBlank() && seenIds.add(t.id) && seenSig.add(sig)
-        }.shuffled()
-    }
-
-    fun ensureReelMediaResolved(index: Int) {
-        if (_isOffline.value) return
-        val currentList = _newSongReels.value
-        if (index !in currentList.indices) return
-
-        val indicesToResolve = listOfNotNull(
-            index,
-            (index + 1).takeIf { it < currentList.size }
+        val loved = _playlists.value.find { it.title.equals("Loved Songs", ignoreCase = true) }?.tracks.orEmpty()
+        val artistGenres = suggestedPlaylistsRepository.getCachedArtistGenres()
+        return localRecommendationEngine.buildTasteProfile(
+            sessions = sessions,
+            records = records,
+            favoriteArtists = favs,
+            lovedTracks = loved,
+            artistGenreMap = artistGenres
         )
-
-        for (targetIdx in indicesToResolve) {
-            val item = currentList[targetIdx]
-            val trackId = item.track.id
-            val isExpired = item.streamResolvedAtMs > 0L &&
-                (System.currentTimeMillis() - item.streamResolvedAtMs) > 4L * 3600_000L
-            if ((item.streamUrl != null && !isExpired) || !resolvingReelKeys.add(trackId)) {
-                continue
-            }
-
-            viewModelScope.launch(coroutineExceptionHandler) {
-                updateReelItem(trackId) { it.copy(isResolving = true, resolveFailed = false) }
-                try {
-                    val resolved = withContext(Dispatchers.IO) {
-                        val videoMatch = ytRepository.searchMusicVideo(item.track.title, item.track.artist)
-                        val resolvedVideoId = videoMatch?.videoId
-                            ?: item.track.id.takeIf { it.length == 11 && !it.startsWith("itunes_") }
-                            ?: ytRepository.resolveVideoIdForTrack(item.track)
-
-                        if (resolvedVideoId.isNullOrBlank()) {
-                            return@withContext item.copy(isResolving = false, resolveFailed = true)
-                        }
-
-                        val (bestPart, videoStream) = coroutineScope {
-                            val bpDeferred = async {
-                                ytRepository.fetchVideoBestPart(resolvedVideoId, videoMatch?.durationMs ?: item.track.durationMs)
-                            }
-                            val streamDeferred = async {
-                                ytRepository.extractVideoStreamUrl(resolvedVideoId)
-                                    ?: ytRepository.extractAudioStreamUrl(resolvedVideoId)
-                            }
-                            bpDeferred.await() to streamDeferred.await()
-                        }
-
-                        val playableTrack = if (item.track.id.startsWith("itunes_") || item.track.id.startsWith("sp_")) {
-                            item.track.copy(
-                                id = resolvedVideoId,
-                                thumbnailUrl = item.track.thumbnailUrl ?: videoMatch?.thumbnailUrl,
-                                durationMs = videoStream?.durationMs?.takeIf { it > 0L } ?: videoMatch?.durationMs ?: item.track.durationMs
-                            )
-                        } else {
-                            item.track.copy(
-                                thumbnailUrl = item.track.thumbnailUrl ?: videoMatch?.thumbnailUrl
-                            )
-                        }
-
-                        item.copy(
-                            track = playableTrack,
-                            videoId = resolvedVideoId,
-                            videoTitle = videoMatch?.title ?: item.track.title,
-                            streamUrl = videoStream?.url,
-                            streamResolvedAtMs = System.currentTimeMillis(),
-                            bestPartStartMs = bestPart.startMs,
-                            bestPartEndMs = bestPart.endMs,
-                            bestPartLabel = bestPart.label,
-                            durationMs = videoStream?.durationMs?.takeIf { it > 0L }
-                                ?: videoMatch?.durationMs
-                                ?: item.track.durationMs,
-                            isResolving = false,
-                            resolveFailed = videoStream == null
-                        )
-                    }
-                    resolvedReelCache[trackId] = resolved
-                    if (resolved.track.id != trackId) {
-                        resolvedReelCache[resolved.track.id] = resolved
-                    }
-                    updateReelItem(trackId) { resolved }
-                } catch (_: Exception) {
-                    updateReelItem(trackId) { it.copy(isResolving = false, resolveFailed = true) }
-                } finally {
-                    resolvingReelKeys.remove(trackId)
-                }
-            }
-        }
-    }
-
-    private fun updateReelItem(originalTrackId: String, transform: (NewSongReelItem) -> NewSongReelItem) {
-        val current = _newSongReels.value
-        val idx = current.indexOfFirst { it.track.id == originalTrackId || it.videoId == originalTrackId }
-        if (idx >= 0) {
-            val updated = current.toMutableList()
-            updated[idx] = transform(updated[idx])
-            _newSongReels.value = updated
-        }
-    }
-
-    fun pauseMainPlaybackForReels() {
-        if (playerManager.playbackState.value.isPlaying) {
-            playerManager.pause()
-        }
     }
 
     fun addFavoriteArtist(artist: Artist) {
         viewModelScope.launch {
             val updated = favoriteArtistsRepository.addFavorite(artist)
             _favoriteArtists.value = updated
-            _newSongReels.value = emptyList()
-            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -2237,8 +2149,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = favoriteArtistsRepository.removeFavorite(artistId)
             _favoriteArtists.value = updated
-            _newSongReels.value = emptyList()
-            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -2252,8 +2162,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteArtistsRepository.addFavorite(artist)
             }
             _favoriteArtists.value = updated
-            _newSongReels.value = emptyList()
-            newSongsPage = 0
             refreshSuggestedPlaylists(force = true)
         }
     }
@@ -2694,6 +2602,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addSuggestedPlaylistToLibrary(playlist: Playlist, onComplete: ((Boolean) -> Unit)? = null) {
+        val alreadyExists = _playlists.value.any { it.title.equals(playlist.title, ignoreCase = true) }
+        if (alreadyExists) {
+            onComplete?.invoke(false)
+            return
+        }
+        viewModelScope.launch {
+            val savedImagePath = withContext(Dispatchers.IO) {
+                val img = playlist.imageUri
+                if (!img.isNullOrBlank() && img.startsWith("http", ignoreCase = true)) {
+                    playlistRepository.downloadImageToInternalStorage(img) ?: img
+                } else {
+                    img
+                }
+            }
+            val created = playlistRepository.createPlaylistWithTracks(
+                title = playlist.title,
+                imagePath = savedImagePath,
+                tracks = playlist.tracks
+            )
+            _playlists.value = playlistRepository.getPlaylists()
+            if (!ytRepository.cookie.isNullOrBlank()) {
+                pushLocalPlaylistToYouTube(created)
+            }
+            onComplete?.invoke(true)
+        }
+    }
+
     fun toggleLoveTrack(track: Track) {
         val existing = _playlists.value.find { it.title.equals("Loved Songs", ignoreCase = true) }
         if (existing == null) {
@@ -3051,6 +2987,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun checkCanRequestPackageInstalls(): Boolean {
+        val app = getApplication<Application>()
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            app.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun refreshInstallPermission() {
+        _canInstallPackages.value = checkCanRequestPackageInstalls()
+    }
+
+    fun installReadyUpdate(context: Context) {
+        val file = _downloadedApkFile.value ?: return
+        if (!file.exists()) return
+        refreshInstallPermission()
+        updateManager.installApk(context, file)
+        if (_canInstallPackages.value) {
+            _updateInfo.value = null
+        }
+    }
+
     fun startUpdateDownload(context: Context) {
         val info = _updateInfo.value ?: return
         viewModelScope.launch {
@@ -3061,9 +3020,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (file != null && file.exists()) {
                 _downloadProgress.value = 1.0f
                 delay(400)
-                updateManager.installApk(context, file)
+                refreshInstallPermission()
+                _downloadedApkFile.value = file
                 _downloadProgress.value = null
-                _updateInfo.value = null
+                if (_canInstallPackages.value) {
+                    updateManager.installApk(context, file)
+                    _updateInfo.value = null
+                }
             } else {
                 _downloadProgress.value = null
                 _updateToastMessage.value = "Failed to download update"

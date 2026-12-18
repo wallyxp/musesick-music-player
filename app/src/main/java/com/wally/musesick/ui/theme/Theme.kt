@@ -42,14 +42,51 @@ private val DarkColorScheme = darkColorScheme(
     outline = md_theme_dark_outline
 )
 
+private fun Color.isLightLuminance(): Boolean {
+    return (0.299f * red + 0.587f * green + 0.114f * blue) >= 0.55f
+}
+
+private fun resolveColorScheme(
+    appTheme: AppTheme,
+    appThemeVariant: String?,
+    customAccentColor: Color,
+    currentHour: Int
+): ColorScheme {
+    return when (appTheme) {
+        AppTheme.DEFAULT -> createTimeGradientColorScheme(TimeThemeHelper.getAccentColor(currentHour))
+        AppTheme.CUSTOM_COLOR -> createCustomColorGlassColorScheme(customAccentColor)
+        AppTheme.CUSTOM_IMAGE -> createCustomImageColorScheme(customAccentColor)
+        AppTheme.AQUA, AppTheme.KENJI, AppTheme.METRO -> {
+            val palette = ThemePalettes.getPalette(appTheme, appThemeVariant)
+            val resolvedPalette = if (appTheme == AppTheme.METRO && palette != null &&
+                (appThemeVariant.equals("custom_image", ignoreCase = true) ||
+                    appThemeVariant.equals("custom_color", ignoreCase = true) ||
+                    appThemeVariant.isNullOrBlank())
+            ) {
+                palette.copy(
+                    primary = customAccentColor,
+                    onPrimary = if (customAccentColor.isLightLuminance()) Color.Black else Color.White,
+                    primaryContainer = customAccentColor.copy(alpha = 0.25f),
+                    secondary = customAccentColor,
+                    onSecondary = if (customAccentColor.isLightLuminance()) Color.Black else Color.White
+                )
+            } else {
+                palette
+            }
+            resolvedPalette?.toColorScheme() ?: createCustomImageColorScheme(customAccentColor)
+        }
+    }
+}
+
 fun createCustomDarkColorScheme(primaryColor: Color): ColorScheme {
     return createCustomColorGlassColorScheme(primaryColor)
 }
 
 fun createCustomColorGlassColorScheme(accentColor: Color): ColorScheme {
+    val onAccent = if (accentColor.isLightLuminance()) Color.Black else Color.White
     return darkColorScheme(
         primary = accentColor,
-        onPrimary = Color.Black,
+        onPrimary = onAccent,
         primaryContainer = accentColor.copy(alpha = 0.35f),
         onPrimaryContainer = Color.White,
         secondary = Color(0xFFE0E0E0),
@@ -79,11 +116,12 @@ fun createTimeGradientColorScheme(accentColor: Color): ColorScheme {
     return createCustomColorGlassColorScheme(accentColor)
 }
 
-fun createCustomImageColorScheme(): ColorScheme {
+fun createCustomImageColorScheme(accentColor: Color = Color.White): ColorScheme {
+    val onAccent = if (accentColor.isLightLuminance()) Color.Black else Color.White
     return darkColorScheme(
-        primary = Color.White,
-        onPrimary = Color.Black,
-        primaryContainer = Color(0x4DFFFFFF),
+        primary = accentColor,
+        onPrimary = onAccent,
+        primaryContainer = accentColor.copy(alpha = 0.35f),
         onPrimaryContainer = Color.White,
         secondary = Color(0xFFE0E0E0),
         onSecondary = Color.Black,
@@ -119,15 +157,7 @@ fun MusesickAppTheme(
         TimeThemeHelper.getCurrentHour()
     }
     val targetScheme = remember(appTheme, appThemeVariant, customAccentColor, currentHour) {
-        when (appTheme) {
-            AppTheme.DEFAULT -> createTimeGradientColorScheme(TimeThemeHelper.getAccentColor(currentHour))
-            AppTheme.CUSTOM_COLOR -> createCustomColorGlassColorScheme(customAccentColor)
-            AppTheme.CUSTOM_IMAGE -> createCustomImageColorScheme()
-            AppTheme.AQUA, AppTheme.KENJI -> {
-                val palette = ThemePalettes.getPalette(appTheme, appThemeVariant)
-                palette?.toColorScheme() ?: createCustomImageColorScheme()
-            }
-        }
+        resolveColorScheme(appTheme, appThemeVariant, customAccentColor, currentHour)
     }
 
     val colorAnimSpec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
@@ -171,15 +201,7 @@ fun MusesickThemed(
         TimeThemeHelper.getCurrentHour()
     }
     val colorScheme = remember(theme, variant, customAccentColor, currentHour) {
-        when (theme) {
-            AppTheme.DEFAULT -> createTimeGradientColorScheme(TimeThemeHelper.getAccentColor(currentHour))
-            AppTheme.CUSTOM_COLOR -> createCustomColorGlassColorScheme(customAccentColor ?: Color(0xFFFFA000))
-            AppTheme.CUSTOM_IMAGE -> createCustomImageColorScheme()
-            AppTheme.AQUA, AppTheme.KENJI -> {
-                val palette = ThemePalettes.getPalette(theme, variant)
-                palette?.toColorScheme() ?: createCustomImageColorScheme()
-            }
-        }
+        resolveColorScheme(theme, variant, customAccentColor ?: Color(0xFFFFA000), currentHour)
     }
 
     CompositionLocalProvider(LocalAppTheme provides theme) {

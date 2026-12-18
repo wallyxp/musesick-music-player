@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -125,13 +124,11 @@ fun NewPlaylistSheet(
         var customTitle by remember(ytPlaylistPreview) { mutableStateOf(ytPlaylistPreview?.title ?: "") }
         val clipboardManager = LocalClipboardManager.current
 
-        AlertDialog(
+        AppleMusicDialog(
             onDismissRequest = {
                 showYtImportDialog = false
                 onClearYtPreview()
             },
-            containerColor = AppleMenuBg,
-            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Import YouTube Playlist",
@@ -179,23 +176,19 @@ fun NewPlaylistSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        Button(
+                        AppleMusicPrimaryButton(
                             onClick = { onFetchYtPlaylist(ytUrl) },
                             enabled = ytUrl.isNotBlank() && !isImportingYtPlaylist,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = dynamicAccent,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                            containerColor = dynamicAccent
                         ) {
                             if (isImportingYtPlaylist) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                MetroCirclingDots(
+                                    dotColor = Color.White,
+                                    ringSize = 18.dp,
+                                    dotRadius = 1.6.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Fetching...")
+                                Text("Fetching...", fontWeight = FontWeight.SemiBold)
                             } else {
                                 Text("Fetch Playlist", fontWeight = FontWeight.SemiBold)
                             }
@@ -278,17 +271,13 @@ fun NewPlaylistSheet(
             },
             confirmButton = {
                 if (ytPlaylistPreview != null) {
-                    Button(
+                    AppleMusicPrimaryButton(
                         onClick = {
                             onConfirmImportYtPlaylist(customTitle)
                             showYtImportDialog = false
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = dynamicAccent,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                        containerColor = dynamicAccent
                     ) {
                         Text("Import (${ytPlaylistPreview.tracks.size} songs)", fontWeight = FontWeight.SemiBold)
                     }
@@ -456,22 +445,16 @@ fun NewPlaylistSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
+                AppleMusicSecondaryButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, AppleMenuHairline),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = AppleMenuCardBg,
-                        contentColor = Color.White
-                    )
+                        .height(48.dp)
                 ) {
                     Text("Cancel", fontWeight = FontWeight.Medium)
                 }
 
-                Button(
+                AppleMusicPrimaryButton(
                     onClick = {
                         if (title.isNotBlank()) {
                             onCreatePlaylist(title.trim(), selectedImageUri)
@@ -479,14 +462,10 @@ fun NewPlaylistSheet(
                         }
                     },
                     enabled = title.isNotBlank(),
+                    containerColor = dynamicAccent,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dynamicAccent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                        .height(48.dp)
                 ) {
                     Text("Create", fontWeight = FontWeight.SemiBold)
                 }
@@ -845,22 +824,16 @@ fun EditPlaylistSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
+                AppleMusicSecondaryButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, AppleMenuHairline),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = AppleMenuCardBg,
-                        contentColor = Color.White
-                    )
+                        .height(48.dp)
                 ) {
                     Text("Cancel", fontWeight = FontWeight.Medium)
                 }
 
-                Button(
+                AppleMusicPrimaryButton(
                     onClick = {
                         if (isValid) {
                             onSave(title.trim(), selectedImageUri, removeImage)
@@ -868,14 +841,10 @@ fun EditPlaylistSheet(
                         }
                     },
                     enabled = isValid,
+                    containerColor = dynamicAccent,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dynamicAccent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                        .height(48.dp)
                 ) {
                     Text("Save", fontWeight = FontWeight.SemiBold)
                 }

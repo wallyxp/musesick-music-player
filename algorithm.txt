@@ -1,8 +1,31 @@
-this file contains the algorithm for songs reels
+Musesick On-Device Recommendation Algorithm (v2.003)
 
-extract genres from artists selected.
+Overview:
+Runs 100% locally inside the Android APK in pure Kotlin with zero external ML servers.
+Drives song discovery in Suggested Songs Reels (ForYouSection.NEW_SONGS) and re-ranks genres and albums in Suggested For You (ForYouSection.SUGGESTED_FOR_YOU).
 
-keep an internal track of songs the user is playing the most. extract the genre
-of the top 50 if exists from the user played songs of all time
+1. Implicit & Explicit Taste Signals
+   - Play sessions (PlayCountRepository) record track, artist, duration, listened duration, and timestamp.
+   - Completed play (listened >= 70% of track duration or >= 60s): +1.20 positive weight.
+   - Partial play (25% - 70%): +0.45 positive weight.
+   - Early skip (duration >= 30s and listened < 20%): -1.40 skip penalty.
+   - Explicit signals: Loved Songs (+2.80) and Favorite Artists (+1.80 baseline).
 
-use the already existing recommendation system to pull out songs from those genres
+2. Exponential Time Decay (14-Day Half-Life)
+   - Every historical session is weighted by exp(-ln(2) * daysAgo / 14.0).
+   - Recent listening habits smoothly outweigh old plays without erasing long-term favorites.
+
+3. Contextual Time-of-Day Buckets & Session Transitions
+   - Sessions are grouped into Morning (05-11), Afternoon (12-16), Evening (17-21), and Night (22-04).
+   - Artists/genres frequently played in the current time bucket receive a contextual boost.
+   - Consecutive sessions within 45 minutes build a local transition map P(artist_B | artist_A) seeded from the last played artist.
+
+4. Multi-Armed Bandit Genre Selection (Thompson Sampling)
+   - Each resolved genre tracks alpha (completed plays + favorites + loves) and beta (early skips + 1).
+   - Genres are sampled via Beta(alpha, beta) to balance familiar favorites with adjacent genre exploration.
+
+5. Candidate Scoring & MMR Diversity Re-Ranking
+   - Candidate songs (from Favorite Artists, YouTube new releases, and iTunes genre charts) are deduplicated and scored using:
+     artist affinity + time-of-day match + transition boost + novelty adjustment - recent skip penalty.
+   - Maximal Marginal Relevance (MMR, lambda = 0.75) greedily orders the feed so consecutive tracks do not cluster on the same artist while preserving top relevance.
+   - Suggested albums in For You are ranked and diversified with the same taste profile.

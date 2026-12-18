@@ -148,6 +148,56 @@ object ThemePalettes {
         onError = Color.White
     )
 
+    private fun metroPalette(
+        id: String,
+        name: String,
+        accent: Color,
+        background: Color = Color(0xFF000000)
+    ): ThemePalette = ThemePalette(
+        id = id,
+        displayName = name,
+        isDark = true,
+        background = background,
+        surface = Color(0xFF111111),
+        surfaceVariant = Color(0xFF1B1B1B),
+        onBackground = Color.White,
+        onSurface = Color.White,
+        onSurfaceVariant = Color(0xFF9E9E9E),
+        primary = accent,
+        onPrimary = Color.White,
+        primaryContainer = accent.copy(alpha = 0.25f),
+        onPrimaryContainer = Color.White,
+        secondary = accent,
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFF1A1A1A),
+        onSecondaryContainer = Color.White,
+        tertiary = Color(0xFF00ABA9),
+        onTertiary = Color.White,
+        tertiaryContainer = Color(0xFF141414),
+        onTertiaryContainer = Color.White,
+        outline = Color(0x4DFFFFFF),
+        outlineVariant = Color(0x26FFFFFF),
+        error = Color(0xFFE51400),
+        onError = Color.White
+    )
+
+    private val METRO_COBALT = metroPalette("cobalt", "Cobalt", Color(0xFF1BA1E2))
+    private val METRO_CRIMSON = metroPalette("crimson", "Crimson", Color(0xFFE51400))
+    private val METRO_EMERALD = metroPalette("emerald", "Emerald", Color(0xFF00A86B))
+    private val METRO_AMBER = metroPalette("amber", "Amber", Color(0xFFF0A30A))
+    private val METRO_MAGENTA = metroPalette("magenta", "Magenta", Color(0xFFD80073))
+    private val METRO_VIOLET = metroPalette("violet", "Violet", Color(0xFF6A00FF))
+    private val METRO_WIN81_PURPLE = metroPalette("win81_purple", "8.1 Purple", Color(0xFFB366FF), background = Color.Transparent)
+    private val METRO_WIN81_ORBS = metroPalette("win81_orbs", "8.1 Orbs", Color(0xFF9E7BFF), background = Color.Transparent)
+    private val METRO_WIN81_FLORAL = metroPalette("win81_floral", "8.1 Tattoo", Color(0xFFE040FB), background = Color.Transparent)
+    private val METRO_WIN81_FACETS = metroPalette("win81_facets", "8.1 Facets", Color(0xFFAB47BC), background = Color.Transparent)
+    private val METRO_WIN81_STRIPES = metroPalette("win81_stripes", "8.1 Stripes", Color(0xFF7C6DFF), background = Color.Transparent)
+    private val METRO_WIN81_TEAL = metroPalette("win81_teal", "8.1 Teal", Color(0xFF00B7C3), background = Color.Transparent)
+    private val METRO_AQUA = metroPalette("aqua", "Aqua", Color(0xFFE0A82E), background = Color.Transparent)
+    private val METRO_KENJI = metroPalette("kenji", "Kenji", Color(0xFFF5B041), background = Color.Transparent)
+    private val METRO_CUSTOM_IMAGE = metroPalette("custom_image", "Custom Background", Color(0xFF1BA1E2), background = Color.Transparent)
+    private val METRO_CUSTOM_COLOR = metroPalette("custom_color", "Custom Color", Color(0xFF1BA1E2), background = Color(0xFF000000))
+
     private val PALETTES: Map<AppTheme, Map<String, ThemePalette>> = mapOf(
         AppTheme.AQUA to mapOf(
             "" to AQUA_DARUGAMI,
@@ -156,6 +206,25 @@ object ThemePalettes {
         ),
         AppTheme.KENJI to mapOf(
             "" to KENJI_GOLDEN
+        ),
+        AppTheme.METRO to mapOf(
+            "" to METRO_CUSTOM_COLOR,
+            "cobalt" to METRO_COBALT,
+            "crimson" to METRO_CRIMSON,
+            "emerald" to METRO_EMERALD,
+            "amber" to METRO_AMBER,
+            "magenta" to METRO_MAGENTA,
+            "violet" to METRO_VIOLET,
+            "win81_purple" to METRO_WIN81_PURPLE,
+            "win81_orbs" to METRO_WIN81_ORBS,
+            "win81_floral" to METRO_WIN81_FLORAL,
+            "win81_facets" to METRO_WIN81_FACETS,
+            "win81_stripes" to METRO_WIN81_STRIPES,
+            "win81_teal" to METRO_WIN81_TEAL,
+            "aqua" to METRO_AQUA,
+            "kenji" to METRO_KENJI,
+            "custom_image" to METRO_CUSTOM_IMAGE,
+            "custom_color" to METRO_CUSTOM_COLOR
         )
     )
 

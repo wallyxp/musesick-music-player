@@ -9,15 +9,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,7 +70,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,9 +77,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +98,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -118,14 +123,41 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.wally.musesick.ui.components.GlassmorphicCircleButton
 import com.wally.musesick.ui.components.LaunchTypographySplash
 import com.wally.musesick.ui.components.LocalAnimationsEnabled
+import com.wally.musesick.ui.components.LocalMetroTileEntrance
+import com.wally.musesick.ui.components.MetroBootSplashOverlay
+import com.wally.musesick.ui.components.MetroTileEntranceState
 import com.wally.musesick.ui.theme.GoogleSansFontFamily
 import com.wally.musesick.ui.components.LocalAppHazeState
 import com.wally.musesick.ui.components.AnimatedAquaBackground
+import com.wally.musesick.ui.components.MetroWin81StartBackground
+import com.wally.musesick.ui.components.isWin81PatternVariant
 import com.wally.musesick.ui.components.frostedGlassBlur
 import com.wally.musesick.ui.components.themedGlassBorder
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.AppleDropdownMenu
+import com.wally.musesick.ui.components.AppleDropdownMenuItem
+import com.wally.musesick.ui.components.rememberAppHaptics
+import com.wally.musesick.ui.components.LocalLiveTileDurationSec
+import com.wally.musesick.ui.components.LocalLiveTilesEnabled
+import com.wally.musesick.ui.components.LocalMetroFontSizes
 import com.wally.musesick.ui.components.MiniPlayerBar
+import com.wally.musesick.ui.components.MetroAppBar
+import com.wally.musesick.ui.components.MetroAppBarButton
+import com.wally.musesick.ui.components.MetroExpoEase
+import com.wally.musesick.ui.components.MetroMiniPlayerStrip
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shuffle
 import com.wally.musesick.ui.components.ForYouFloatingSectionBar
 import com.wally.musesick.ui.components.ForYouSection
 import com.wally.musesick.ui.components.NewPlaylistSheet
@@ -171,6 +203,7 @@ fun MainScreen(
         }
     }
 
+    val haptics = rememberAppHaptics()
     val hasCompletedArtistOnboarding by viewModel.hasCompletedArtistOnboarding.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
     val appTheme by viewModel.appTheme.collectAsState()
@@ -226,8 +259,6 @@ fun MainScreen(
 
     // For You & Search States
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
-    val newSongReels by viewModel.newSongReels.collectAsState()
-    val isNewSongsLoading by viewModel.isNewSongsLoading.collectAsState()
     val animatedArtworkUrls by viewModel.animatedArtworkUrls.collectAsState()
     val favoriteArtists by viewModel.favoriteArtists.collectAsState()
     val suggestedPlaylists by viewModel.suggestedPlaylists.collectAsState()
@@ -237,15 +268,28 @@ fun MainScreen(
     val isLoadingMoreSuggestedAlbums by viewModel.isLoadingMoreSuggestedAlbums.collectAsState()
     val isSuggestedPlaylistsLoading by viewModel.isSuggestedPlaylistsLoading.collectAsState()
     val animationsEnabled by viewModel.animationsEnabled.collectAsState()
-    val suggestedSongsEnabled by viewModel.suggestedSongsEnabled.collectAsState()
-    val availableForYouSections = remember(suggestedSongsEnabled) {
-        if (suggestedSongsEnabled) ForYouSection.entries
-        else listOf(ForYouSection.SUGGESTED_FOR_YOU, ForYouSection.PLAYLISTS)
-    }
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+    val liveTilesEnabled by viewModel.liveTilesEnabled.collectAsState()
+    val liveTileDurationSec by viewModel.liveTileDurationSec.collectAsState()
+    val metroFontSizes by viewModel.metroFontSizes.collectAsState()
+    val panoramaHeaderMode by viewModel.panoramaHeaderMode.collectAsState()
+    val panoramaCustomText by viewModel.panoramaCustomText.collectAsState()
+    val wallpaperOpacity by viewModel.wallpaperOpacity.collectAsState()
+    val wifiAudioQuality by viewModel.wifiAudioQuality.collectAsState()
+    val mobileAudioQuality by viewModel.mobileAudioQuality.collectAsState()
     var showLaunchSplash by rememberSaveable { mutableStateOf(animationsEnabled) }
-    LaunchedEffect(animationsEnabled) {
-        if (!animationsEnabled && showLaunchSplash) {
-            showLaunchSplash = false
+    var metroBootRevealEpoch by rememberSaveable {
+        mutableIntStateOf(if (appTheme == AppTheme.METRO && animationsEnabled) 1 else 0)
+    }
+    var isMetroBootHingeOpen by remember {
+        mutableStateOf(!(appTheme == AppTheme.METRO && showLaunchSplash && animationsEnabled))
+    }
+    LaunchedEffect(animationsEnabled, appTheme) {
+        if (!animationsEnabled) {
+            if (showLaunchSplash) showLaunchSplash = false
+            isMetroBootHingeOpen = true
+        } else if (appTheme != AppTheme.METRO) {
+            isMetroBootHingeOpen = true
         }
     }
     var topWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
@@ -269,6 +313,8 @@ fun MainScreen(
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val updateInfo by viewModel.updateInfo.collectAsState()
     val downloadProgress by viewModel.downloadProgress.collectAsState()
+    val downloadedApkFile by viewModel.downloadedApkFile.collectAsState()
+    val canInstallPackages by viewModel.canInstallPackages.collectAsState()
     val updateToastMessage by viewModel.updateToastMessage.collectAsState()
 
     // Offline User Profile & Stats State
@@ -298,45 +344,12 @@ fun MainScreen(
     var selectedForYouSection by remember { mutableStateOf(ForYouSection.SUGGESTED_FOR_YOU) }
     val forYouSwipeProgressState = remember { mutableStateOf<Float?>(null) }
 
-    LaunchedEffect(suggestedSongsEnabled) {
-        if (!suggestedSongsEnabled && selectedForYouSection == ForYouSection.NEW_SONGS) {
-            selectedForYouSection = ForYouSection.SUGGESTED_FOR_YOU
-        }
-    }
-
     val isForYouLandedCompletely = currentScreen == ScreenState.HOME && !isLocalMode
     val isLocalLandedCompletely = currentScreen == ScreenState.HOME && isLocalMode
 
     val suggestedListState = rememberLazyListState()
-    val reelsPagerState = rememberPagerState(pageCount = { maxOf(newSongReels.size, 1) })
     val playlistsListState = rememberLazyListState()
     val localListState = rememberLazyListState()
-
-    val isNewSongsReels = suggestedSongsEnabled && !isLocalMode && selectedForYouSection == ForYouSection.NEW_SONGS
-    val isOnReelsTab = currentScreen == ScreenState.HOME && isNewSongsReels
-    var isReelsMuted by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isOnReelsTab) {
-        if (isOnReelsTab) {
-            isReelsMuted = false
-            viewModel.pauseMainPlaybackForReels()
-        }
-    }
-
-    var prevMainPlaying by remember { mutableStateOf(isCurrentTrackPlaying) }
-    LaunchedEffect(isCurrentTrackPlaying) {
-        val startedPlaying = !prevMainPlaying && isCurrentTrackPlaying
-        prevMainPlaying = isCurrentTrackPlaying
-        if (startedPlaying && isOnReelsTab) {
-            isReelsMuted = true
-        }
-    }
-
-    LaunchedEffect(isNewSongsReels, isOffline) {
-        if (isNewSongsReels && !isOffline) {
-            viewModel.loadNewSongsIfNeeded()
-        }
-    }
 
     val localFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -388,7 +401,16 @@ fun MainScreen(
 
     val hazeState = remember { HazeState() }
 
-    CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
+    CompositionLocalProvider(
+        LocalAnimationsEnabled provides animationsEnabled,
+        LocalLiveTilesEnabled provides liveTilesEnabled,
+        LocalLiveTileDurationSec provides liveTileDurationSec,
+        LocalMetroFontSizes provides metroFontSizes,
+        LocalMetroTileEntrance provides MetroTileEntranceState(
+            revealEpoch = if (appTheme == AppTheme.METRO && animationsEnabled) metroBootRevealEpoch else 0,
+            isReady = isMetroBootHingeOpen
+        )
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -401,14 +423,14 @@ fun MainScreen(
         ) {
         // Theme wallpaper background layer with fluid crossfade when switching themes or custom image
         Crossfade(
-            targetState = appTheme to customThemeImagePath,
+            targetState = Triple(appTheme, appThemeVariant, customThemeImagePath),
             animationSpec = tween(
                 durationMillis = if (animationsEnabled) 420 else 0,
                 easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
             ),
             label = "theme_wallpaper_crossfade",
             modifier = Modifier.fillMaxSize()
-        ) { (activeTheme, activeCustomImagePath) ->
+        ) { (activeTheme, activeVariant, activeCustomImagePath) ->
             Box(modifier = Modifier.fillMaxSize()) {
                 when (activeTheme) {
                     AppTheme.DEFAULT -> {
@@ -433,49 +455,17 @@ fun MainScreen(
                     AppTheme.AQUA -> {
                         AnimatedAquaBackground(
                             animationsEnabled = animationsEnabled,
+                            wallpaperOpacity = wallpaperOpacity,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     AppTheme.KENJI -> {
-                        Image(
-                            painter = painterResource(id = R.drawable.kenji_bg),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .scale(1.05f)
-                                .clipToBounds(),
-                            contentScale = ContentScale.Crop
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.68f))
-                        )
+                        KenjiThemeImageBackdrop(wallpaperOpacity = wallpaperOpacity)
                     }
                     AppTheme.CUSTOM_IMAGE -> {
-                        if (!activeCustomImagePath.isNullOrEmpty()) {
-                            val context = LocalContext.current
-                            val customImageReq = remember(activeCustomImagePath) {
-                                ImageRequest.Builder(context)
-                                    .data(File(activeCustomImagePath))
-                                    .size(360, 640)
-                                    .crossfade(false)
-                                    .build()
-                            }
-                            AsyncImage(
-                                model = customImageReq,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .scale(1.05f)
-                                    .clipToBounds(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.78f))
+                        CustomThemeImageBackdrop(
+                            imagePath = activeCustomImagePath,
+                            wallpaperOpacity = wallpaperOpacity
                         )
                     }
                     AppTheme.CUSTOM_COLOR -> {
@@ -485,17 +475,88 @@ fun MainScreen(
                                 .background(Color(0xFF070505))
                         )
                     }
+                    AppTheme.METRO -> {
+                        when (activeVariant.lowercase()) {
+                            "aqua" -> {
+                                AnimatedAquaBackground(
+                                    animationsEnabled = animationsEnabled,
+                                    wallpaperOpacity = wallpaperOpacity,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            "kenji" -> {
+                                KenjiThemeImageBackdrop(wallpaperOpacity = wallpaperOpacity)
+                            }
+                            "custom_image" -> {
+                                CustomThemeImageBackdrop(
+                                    imagePath = activeCustomImagePath,
+                                    wallpaperOpacity = wallpaperOpacity
+                                )
+                            }
+                            else -> {
+                                if (isWin81PatternVariant(activeVariant)) {
+                                    MetroWin81StartBackground(
+                                        variantId = activeVariant,
+                                        animationsEnabled = animationsEnabled,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        var isMetroForwardNav by remember { mutableStateOf(true) }
+        val turnstileDensity = LocalDensity.current.density
+        val metroBootHomeRot by animateFloatAsState(
+            targetValue = if (isMetroBootHingeOpen || appTheme != AppTheme.METRO || !animationsEnabled) 0f else 48f,
+            animationSpec = tween(durationMillis = if (animationsEnabled) 440 else 0, easing = MetroExpoEase),
+            label = "metro_boot_home_rot"
+        )
+        val metroBootHomeAlpha by animateFloatAsState(
+            targetValue = if (isMetroBootHingeOpen || appTheme != AppTheme.METRO || !animationsEnabled) 1f else 0f,
+            animationSpec = tween(durationMillis = if (animationsEnabled) 320 else 0, easing = MetroExpoEase),
+            label = "metro_boot_home_alpha"
+        )
+        val metroBootHomeScale by animateFloatAsState(
+            targetValue = if (isMetroBootHingeOpen || appTheme != AppTheme.METRO || !animationsEnabled) 1f else 0.94f,
+            animationSpec = tween(durationMillis = if (animationsEnabled) 440 else 0, easing = MetroExpoEase),
+            label = "metro_boot_home_scale"
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (appTheme == AppTheme.METRO && animationsEnabled &&
+                        (metroBootHomeAlpha < 0.999f || metroBootHomeRot > 0.01f)
+                    ) {
+                        cameraDistance = 16f * turnstileDensity
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        rotationY = metroBootHomeRot
+                        alpha = metroBootHomeAlpha
+                        scaleX = metroBootHomeScale
+                        scaleY = metroBootHomeScale
+                    }
+                }
+        ) {
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
                     val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                     if (!animationsEnabled) {
                         EnterTransition.None togetherWith ExitTransition.None
+                    } else if (appTheme == AppTheme.METRO) {
+                        isMetroForwardNav = targetState.ordinal >= initialState.ordinal
+                        fadeIn(tween(durationMillis = 260, delayMillis = 40, easing = MetroExpoEase)) togetherWith
+                            fadeOut(tween(durationMillis = 190, easing = MetroExpoEase))
                     } else if (targetState == ScreenState.SEARCH) {
                         (slideInVertically(
                             initialOffsetY = { (it * 0.25f).toInt() },
@@ -528,8 +589,97 @@ fun MainScreen(
                 },
                 label = "screen_transition"
             ) { screen ->
+                val metroTurnstileAngle by transition.animateFloat(
+                    transitionSpec = { tween(durationMillis = 320, easing = MetroExpoEase) },
+                    label = "metro_turnstile_rot_y"
+                ) { state ->
+                    when (state) {
+                        EnterExitState.PreEnter -> if (isMetroForwardNav) 76f else -76f
+                        EnterExitState.Visible -> 0f
+                        EnterExitState.PostExit -> if (isMetroForwardNav) -76f else 76f
+                    }
+                }
+                val metroTurnstileScale by transition.animateFloat(
+                    transitionSpec = { tween(durationMillis = 320, easing = MetroExpoEase) },
+                    label = "metro_turnstile_scale"
+                ) { state ->
+                    if (state == EnterExitState.Visible) 1f else 0.94f
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (appTheme == AppTheme.METRO && animationsEnabled) {
+                                cameraDistance = 18f * turnstileDensity
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                rotationY = metroTurnstileAngle
+                                scaleX = metroTurnstileScale
+                                scaleY = metroTurnstileScale
+                            }
+                        }
+                ) {
                 when (screen) {
                     ScreenState.HOME -> {
+                        if (appTheme == AppTheme.METRO) {
+                            val metroPlaybackState by viewModel.miniPlayerPlaybackState.collectAsState()
+                            val resolvedPanoramaTitle = remember(panoramaHeaderMode, panoramaCustomText, userProfile.name, currentHour) {
+                                when (panoramaHeaderMode) {
+                                    com.wally.musesick.model.PanoramaHeaderMode.BRAND -> "musesick"
+                                    com.wally.musesick.model.PanoramaHeaderMode.TIME_GREETING -> TimeThemeHelper.getClaudeGreeting(
+                                        hour = TimeThemeHelper.getCurrentHour(),
+                                        userName = userProfile.name
+                                    )
+                                    com.wally.musesick.model.PanoramaHeaderMode.CUSTOM -> panoramaCustomText.trim().ifBlank { "musesick" }
+                                }
+                            }
+                            MetroHomeExperience(
+                                panoramaTitle = resolvedPanoramaTitle,
+                                isLocalTabSelected = isLocalMode,
+                                onSelectLocalTab = { local ->
+                                    if (local != isLocalMode) {
+                                        viewModel.setTab(if (local) 1 else 0)
+                                    }
+                                },
+                                favoriteArtists = favoriteArtists,
+                                playlists = playlists,
+                                suggestedPlaylists = suggestedPlaylists,
+                                exploreGenrePlaylists = exploreGenrePlaylists,
+                                suggestedAlbums = suggestedAlbums,
+                                isLoadingMoreSuggestedAlbums = isLoadingMoreSuggestedAlbums,
+                                onLoadMoreSuggestedAlbums = { viewModel.loadMoreSuggestedAlbums() },
+                                localTracks = localTracks,
+                                filteredLocalTracks = filteredLocalTracks,
+                                recentlyPlayedTracks = recentlyPlayed,
+                                isTrackDownloaded = { viewModel.isSongDownloaded(it) },
+                                isLocalLoading = isLocalLoading,
+                                selectedLocalFilter = localFilter,
+                                onLocalFilterSelect = { viewModel.setLocalFormatFilter(it) },
+                                onRefreshLocal = { viewModel.loadLocalTracks() },
+                                onPickLocalFiles = {
+                                    localFilePicker.launch(arrayOf("audio/*"))
+                                },
+                                playbackState = metroPlaybackState,
+                                isOffline = isOffline,
+                                onTogglePlayPause = { viewModel.togglePlayPause() },
+                                onNext = { viewModel.nextTrack() },
+                                onOpenFullPlayer = { viewModel.openFullPlayer() },
+                                onOpenSearch = { viewModel.openSearch() },
+                                onOpenSettings = { viewModel.openSettings() },
+                                onOpenStats = { viewModel.openMusesickStats() },
+                                onOpenRecentlyPlayed = { viewModel.openRecentlyPlayed() },
+                                onManageFavoriteArtists = { isAddFavoriteArtistSheetOpen = true },
+                                onCreatePlaylistClick = { viewModel.openNewPlaylistSheet() },
+                                onImportPlaylistClick = { isImportPlaylistDialogOpen = true },
+                                onArtistClick = { viewModel.startArtistRadio(it) },
+                                onOpenArtistDetail = { viewModel.selectArtist(it) },
+                                loadingArtistRadioId = loadingArtistRadioId,
+                                onPlaylistClick = { viewModel.selectPlaylist(it) },
+                                onPlayPlaylistDirect = { playlist -> viewModel.playAllFromPlaylist(playlist) },
+                                onAlbumClick = { viewModel.selectAlbum(it) },
+                                onTrackSelect = { track, list -> viewModel.playTrack(track, list) },
+                                onTrackLongClick = { viewModel.openSongMenu(it) }
+                            )
+                        } else {
                         Box(modifier = Modifier.fillMaxSize()) {
                             // Main toggleable screens: For You <-> Local (swiping inside For You switches sections)
                             AnimatedContent(
@@ -558,36 +708,9 @@ fun MainScreen(
                                         playlists.find { it.title.equals("Loved Songs", ignoreCase = true) }
                                             ?.tracks?.map { it.id }?.toSet() ?: emptySet()
                                     }
-                                    val isReelsPlaybackAllowed = currentScreen == ScreenState.HOME &&
-                                        !isLocalMode &&
-                                        !isFullPlayerOpen &&
-                                        !isAddFavoriteArtistSheetOpen &&
-                                        editingPlaylist == null &&
-                                        !isYtLoginDialogOpen &&
-                                        !isImportPlaylistDialogOpen
                                     ForYouTab(
                                         suggestedListState = suggestedListState,
-                                        reelsPagerState = reelsPagerState,
                                         playlistsListState = playlistsListState,
-                                        newSongReels = newSongReels,
-                                        isNewSongsLoading = isNewSongsLoading,
-                                        isReelsPlaybackAllowed = isReelsPlaybackAllowed,
-                                        isReelsMuted = isReelsMuted,
-                                        onToggleReelsMute = {
-                                            val nextMuted = !isReelsMuted
-                                            isReelsMuted = nextMuted
-                                            if (!nextMuted) {
-                                                viewModel.pauseMainPlaybackForReels()
-                                            }
-                                        },
-                                        onPlayFullSongFromReel = { track, queue ->
-                                            isReelsMuted = true
-                                            viewModel.playTrack(track, queue)
-                                            viewModel.openFullPlayer()
-                                        },
-                                        onEnsureReelResolved = { viewModel.ensureReelMediaResolved(it) },
-                                        onLoadMoreNewSongs = { viewModel.loadMoreNewSongs() },
-                                        onRefreshNewSongs = { viewModel.loadNewSongsIfNeeded(force = true) },
                                         favoriteArtists = favoriteArtists,
                                         playlists = playlists,
                                         suggestedPlaylists = suggestedPlaylists,
@@ -597,7 +720,6 @@ fun MainScreen(
                                         onLoadMoreSuggestedAlbums = { viewModel.loadMoreSuggestedAlbums() },
                                         isSuggestedPlaylistsLoading = isSuggestedPlaylistsLoading,
                                         selectedSection = selectedForYouSection,
-                                        availableSections = availableForYouSections,
                                         onSectionSelected = { selectedForYouSection = it },
                                         onSwipeProgressChanged = { forYouSwipeProgressState.value = it },
                                         lovedTrackIds = lovedTrackIds,
@@ -613,6 +735,12 @@ fun MainScreen(
                                         loadingArtistRadioId = loadingArtistRadioId,
                                         onPlaylistClick = { viewModel.selectPlaylist(it) },
                                         onPlayPlaylistDirect = { playlist -> viewModel.playAllFromPlaylist(playlist) },
+                                        onAddPlaylistToLibrary = { playlist ->
+                                            viewModel.addSuggestedPlaylistToLibrary(playlist) { added ->
+                                                val msg = if (added) "Added \"${playlist.title}\" to library" else "Already in library"
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
                                         onAlbumClick = { viewModel.selectAlbum(it) },
                                         onPlayAlbum = { viewModel.playAlbum(it) },
                                         onShareAlbum = { album ->
@@ -661,6 +789,7 @@ fun MainScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                     ScreenState.ARTIST_DETAIL -> {
@@ -736,6 +865,13 @@ fun MainScreen(
                                 isTrackDownloaded = { viewModel.isSongDownloaded(it.id) },
                                 onEditPlaylist = {
                                     editingPlaylist = playlist
+                                },
+                                isInLibrary = playlists.any { it.title.equals(playlist.title, ignoreCase = true) },
+                                onAddToLibrary = {
+                                    viewModel.addSuggestedPlaylistToLibrary(playlist) { added ->
+                                        val msg = if (added) "Added \"${playlist.title}\" to library" else "Already in library"
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 onBottomReachedChanged = {}
                             )
@@ -850,8 +986,23 @@ fun MainScreen(
                             onOpenAutoSync = { viewModel.openAutoSyncSettings() },
                             animationsEnabled = animationsEnabled,
                             onToggleAnimations = { viewModel.setAnimationsEnabled(it) },
-                            suggestedSongsEnabled = suggestedSongsEnabled,
-                            onToggleSuggestedSongs = { viewModel.setSuggestedSongsEnabled(it) },
+                            hapticsEnabled = hapticsEnabled,
+                            onToggleHaptics = { viewModel.setHapticsEnabled(it) },
+                            liveTilesEnabled = liveTilesEnabled,
+                            onToggleLiveTiles = { viewModel.setLiveTilesEnabled(it) },
+                            liveTileDurationSec = liveTileDurationSec,
+                            onSelectLiveTileDurationSec = { viewModel.setLiveTileDurationSec(it) },
+                            metroFontSizes = metroFontSizes,
+                            onOpenMetroFontSizes = { viewModel.openMetroFontSizesSettings() },
+                            panoramaHeaderMode = panoramaHeaderMode,
+                            onSelectPanoramaHeaderMode = { viewModel.setPanoramaHeaderMode(it) },
+                            panoramaCustomText = panoramaCustomText,
+                            onChangePanoramaCustomText = { viewModel.setPanoramaCustomText(it) },
+                            userDisplayName = userProfile.name,
+                            wifiAudioQuality = wifiAudioQuality,
+                            mobileAudioQuality = mobileAudioQuality,
+                            onSelectWifiAudioQuality = { viewModel.setWifiAudioQuality(it) },
+                            onSelectMobileAudioQuality = { viewModel.setMobileAudioQuality(it) },
                             onBack = { viewModel.navigateBack() },
                             onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                             onOpenAppTheme = { viewModel.openAppThemeSettings() }
@@ -879,10 +1030,31 @@ fun MainScreen(
                             currentVariant = appThemeVariant,
                             customAccentColor = customAccentColor,
                             customThemeImagePath = customThemeImagePath,
+                            wallpaperOpacity = wallpaperOpacity,
+                            onWallpaperOpacityChange = { viewModel.setWallpaperOpacity(it) },
                             onThemeSelected = { theme, variant -> viewModel.setAppTheme(theme, variant) },
                             onVariantSelected = { viewModel.setAppThemeVariant(it) },
                             onColorSelected = { viewModel.setCustomAccentColor(it) },
                             onSelectCustomImage = { viewModel.setCustomThemeImage(it) },
+                            onBack = { viewModel.navigateBack() }
+                        )
+                    }
+                    ScreenState.SETTINGS_METRO_FONTS -> {
+                        val resolvedPreviewPanorama = remember(panoramaHeaderMode, panoramaCustomText, userProfile.name, currentHour) {
+                            when (panoramaHeaderMode) {
+                                com.wally.musesick.model.PanoramaHeaderMode.BRAND -> "musesick"
+                                com.wally.musesick.model.PanoramaHeaderMode.TIME_GREETING -> TimeThemeHelper.getClaudeGreeting(
+                                    hour = TimeThemeHelper.getCurrentHour(),
+                                    userName = userProfile.name
+                                )
+                                com.wally.musesick.model.PanoramaHeaderMode.CUSTOM -> panoramaCustomText.trim().ifBlank { "musesick" }
+                            }
+                        }
+                        SettingsMetroFontSizesScreen(
+                            metroFontSizes = metroFontSizes,
+                            panoramaSampleTitle = resolvedPreviewPanorama,
+                            onUpdateMetroFontSizes = { viewModel.updateMetroFontSizes(it) },
+                            onResetMetroFontSizes = { viewModel.resetMetroFontSizes() },
                             onBack = { viewModel.navigateBack() }
                         )
                     }
@@ -922,6 +1094,7 @@ fun MainScreen(
                         )
                     }
                 }
+                }
             }
         }
         }
@@ -930,6 +1103,7 @@ fun MainScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             val isAccountsOrSettings = currentScreen == ScreenState.SETTINGS ||
                     currentScreen == ScreenState.SETTINGS_APP_THEME ||
+                    currentScreen == ScreenState.SETTINGS_METRO_FONTS ||
                     currentScreen == ScreenState.SETTINGS_AUTO_SYNC ||
                     currentScreen == ScreenState.SETTINGS_PROFILE_MENU ||
                     currentScreen == ScreenState.SETTINGS_EDIT_PROFILE ||
@@ -952,38 +1126,40 @@ fun MainScreen(
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     // Subtle ambient bottom black gradient behind floating controls
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.55f to Color.Black.copy(alpha = 0.28f),
-                                    1.0f to Color.Black.copy(alpha = 0.58f)
+                    if (appTheme != AppTheme.METRO) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.55f to Color.Black.copy(alpha = 0.28f),
+                                        1.0f to Color.Black.copy(alpha = 0.58f)
+                                    )
                                 )
-                            )
-                    )
+                        )
+                    }
 
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
+                        modifier = if (appTheme == AppTheme.METRO) {
+                            Modifier.fillMaxWidth()
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                        },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.BottomCenter
                         ) {
-                            val floatingBarBottomPadding by animateDpAsState(
-                                targetValue = if (isNewSongsReels) 14.dp else 10.dp,
-                                animationSpec = tween(durationMillis = if (animationsEnabled) 220 else 0),
-                                label = "floating_bar_bottom_padding"
-                            )
+                            val floatingBarBottomPadding = 10.dp
 
                             // For You Tab: Floating Frosted Section Bar above Mini Player
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = isForYouLandedCompletely,
+                                visible = appTheme != AppTheme.METRO && isForYouLandedCompletely,
                                 enter = slideInVertically(
                                     initialOffsetY = { it },
                                     animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
@@ -996,7 +1172,6 @@ fun MainScreen(
                                 ForYouFloatingSectionBar(
                                     selectedSection = selectedForYouSection,
                                     onSectionSelected = { selectedForYouSection = it },
-                                    availableSections = availableForYouSections,
                                     swipeProgressProvider = { forYouSwipeProgressState.value },
                                     isGlassmorphism = isGlassmorphism,
                                     modifier = Modifier.padding(bottom = floatingBarBottomPadding)
@@ -1005,7 +1180,7 @@ fun MainScreen(
 
                             // Local Tab (Page 2): 4 Glassmorphism Circular Buttons (Downloaded, Device, Open, Refresh)
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = isLocalLandedCompletely,
+                                visible = appTheme != AppTheme.METRO && isLocalLandedCompletely,
                                 enter = slideInVertically(
                                     initialOffsetY = { it },
                                     animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
@@ -1075,9 +1250,11 @@ fun MainScreen(
                             }
 
                             // Detail Screens (Album, Artist, Playlist): Floating Shuffle & Play Buttons above search bar
-                            val isDetailScreenWithPlayback = currentScreen == ScreenState.ALBUM_DETAIL ||
+                            val isDetailScreenWithPlayback = appTheme != AppTheme.METRO && (
+                                    currentScreen == ScreenState.ALBUM_DETAIL ||
                                     currentScreen == ScreenState.ARTIST_DETAIL ||
                                     currentScreen == ScreenState.PLAYLIST_DETAIL
+                            )
 
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = isDetailScreenWithPlayback,
@@ -1168,8 +1345,215 @@ fun MainScreen(
                         }
 
                         val miniPlayerState by viewModel.miniPlayerPlaybackState.collectAsState()
+                        if (appTheme == AppTheme.METRO) {
+                            var showMetroHomeOverflow by remember { mutableStateOf(false) }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                MetroMiniPlayerStrip(
+                                    state = miniPlayerState,
+                                    onTogglePlayPause = { viewModel.togglePlayPause() },
+                                    onNext = { viewModel.nextTrack() },
+                                    onClick = { viewModel.openFullPlayer() }
+                                )
+                                AnimatedContent(
+                                    targetState = currentScreen,
+                                    transitionSpec = {
+                                        if (!animationsEnabled) {
+                                            EnterTransition.None togetherWith ExitTransition.None
+                                        } else {
+                                            (slideInVertically(
+                                                initialOffsetY = { it / 2 },
+                                                animationSpec = tween(220, easing = MetroExpoEase)
+                                            ) + fadeIn(tween(180, easing = MetroExpoEase))) togetherWith
+                                                (slideOutVertically(
+                                                    targetOffsetY = { it / 2 },
+                                                    animationSpec = tween(150, easing = MetroExpoEase)
+                                                ) + fadeOut(tween(120)))
+                                        }
+                                    },
+                                    label = "metro_app_bar_swivel"
+                                ) { appBarScreen ->
+                                when (appBarScreen) {
+                                    ScreenState.HOME -> {
+                                        MetroAppBar(
+                                            onOverflowClick = { showMetroHomeOverflow = true },
+                                            overflowMenuContent = {
+                                                AppleDropdownMenu(
+                                                    expanded = showMetroHomeOverflow,
+                                                    onDismissRequest = { showMetroHomeOverflow = false }
+                                                ) {
+                                                    AppleDropdownMenuItem(
+                                                        text = "musesick stats",
+                                                        icon = Icons.Outlined.BarChart,
+                                                        onClick = {
+                                                            showMetroHomeOverflow = false
+                                                            viewModel.openMusesickStats()
+                                                        }
+                                                    )
+                                                    AppleDropdownMenuItem(
+                                                        text = "recently played",
+                                                        icon = Icons.Outlined.History,
+                                                        onClick = {
+                                                            showMetroHomeOverflow = false
+                                                            viewModel.openRecentlyPlayed()
+                                                        }
+                                                    )
+                                                    AppleDropdownMenuItem(
+                                                        text = "import playlist",
+                                                        icon = Icons.Outlined.Link,
+                                                        onClick = {
+                                                            showMetroHomeOverflow = false
+                                                            isImportPlaylistDialogOpen = true
+                                                        }
+                                                    )
+                                                    AppleDropdownMenuItem(
+                                                        text = "favorite artists",
+                                                        icon = Icons.Outlined.PersonAdd,
+                                                        onClick = {
+                                                            showMetroHomeOverflow = false
+                                                            isAddFavoriteArtistSheetOpen = true
+                                                        }
+                                                    )
+                                                    AppleDropdownMenuItem(
+                                                        text = "settings",
+                                                        icon = Icons.Outlined.Settings,
+                                                        onClick = {
+                                                            showMetroHomeOverflow = false
+                                                            viewModel.openSettings()
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Search,
+                                                label = "search",
+                                                onClick = { viewModel.openSearch() }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.BarChart,
+                                                label = "stats",
+                                                onClick = { viewModel.openMusesickStats() }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Add,
+                                                label = "new",
+                                                onClick = { viewModel.openNewPlaylistSheet() }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Settings,
+                                                label = "settings",
+                                                onClick = { viewModel.openSettings() }
+                                            )
+                                        }
+                                    }
+                                    ScreenState.ARTIST_DETAIL -> {
+                                        selectedArtist?.let { artist ->
+                                            val isFav = favoriteArtists.any { it.id == artist.id }
+                                            MetroAppBar {
+                                                MetroAppBarButton(
+                                                    icon = Icons.Outlined.PlayArrow,
+                                                    label = "play",
+                                                    onClick = { viewModel.playArtist(artist, shuffle = false) }
+                                                )
+                                                MetroAppBarButton(
+                                                    icon = Icons.Outlined.Shuffle,
+                                                    label = "shuffle",
+                                                    onClick = { viewModel.playArtist(artist, shuffle = true) }
+                                                )
+                                                MetroAppBarButton(
+                                                    icon = if (isFav) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                                    label = if (isFav) "saved" else "follow",
+                                                    isActive = isFav,
+                                                    onClick = { viewModel.toggleFavoriteArtist(artist) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ScreenState.ALBUM_DETAIL -> {
+                                        MetroAppBar {
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.PlayArrow,
+                                                label = "play",
+                                                onClick = { viewModel.playAll(albumTracks) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Shuffle,
+                                                label = "shuffle",
+                                                onClick = { viewModel.shuffleAll(albumTracks) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Search,
+                                                label = "search",
+                                                onClick = { viewModel.openSearch() }
+                                            )
+                                        }
+                                    }
+                                    ScreenState.PLAYLIST_DETAIL -> {
+                                        selectedPlaylist?.let { playlist ->
+                                            MetroAppBar {
+                                                MetroAppBarButton(
+                                                    icon = Icons.Outlined.PlayArrow,
+                                                    label = "play",
+                                                    onClick = { viewModel.playAllFromPlaylist(playlist) }
+                                                )
+                                                MetroAppBarButton(
+                                                    icon = Icons.Outlined.Shuffle,
+                                                    label = "shuffle",
+                                                    onClick = { viewModel.shuffleAllFromPlaylist(playlist) }
+                                                )
+                                                MetroAppBarButton(
+                                                    icon = Icons.Outlined.Search,
+                                                    label = "search",
+                                                    onClick = { viewModel.openSearch() }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ScreenState.RECENTLY_PLAYED -> {
+                                        MetroAppBar {
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.PlayArrow,
+                                                label = "play",
+                                                onClick = { viewModel.playAll(recentlyPlayed) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Shuffle,
+                                                label = "shuffle",
+                                                onClick = { viewModel.shuffleAll(recentlyPlayed) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Search,
+                                                label = "search",
+                                                onClick = { viewModel.openSearch() }
+                                            )
+                                        }
+                                    }
+                                    ScreenState.ARTIST_TRACK_LIST -> {
+                                        MetroAppBar {
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.PlayArrow,
+                                                label = "play",
+                                                onClick = { viewModel.playAll(artistSongs) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Shuffle,
+                                                label = "shuffle",
+                                                onClick = { viewModel.shuffleAll(artistSongs) }
+                                            )
+                                            MetroAppBarButton(
+                                                icon = Icons.Outlined.Search,
+                                                label = "search",
+                                                onClick = { viewModel.openSearch() }
+                                            )
+                                        }
+                                    }
+                                    else -> {}
+                                }
+                                }
+                            }
+                        } else {
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = !isNewSongsReels,
+                            visible = true,
                             enter = expandVertically(
                                 expandFrom = Alignment.Top,
                                 animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
@@ -1200,12 +1584,13 @@ fun MainScreen(
                                 isGlassmorphism = isGlassmorphism
                             )
                         }
+                        }
                     }
                 }
             }
 
             // Home Top Floating Header (frosted glass matching MiniPlayer, slides up/down like bottom bar)
-            val showTopBar = currentScreen == ScreenState.HOME && !isFullPlayerOpen && !isNewPlaylistSheetOpen
+            val showTopBar = currentScreen == ScreenState.HOME && appTheme != AppTheme.METRO && !isFullPlayerOpen && !isNewPlaylistSheetOpen
             AnimatedVisibility(
                 visible = showTopBar,
                 enter = slideInVertically(
@@ -1271,7 +1656,10 @@ fun MainScreen(
                                     tintColor = Color(0x7818181C),
                                     blurRadius = 24.dp
                                 )
-                                .clickable { viewModel.setTab(if (isLocalMode) 0 else 1) }
+                                .clickable {
+                                    haptics.perform(AppHapticKind.TICK)
+                                    viewModel.setTab(if (isLocalMode) 0 else 1)
+                                }
                         ) {
                             Box(modifier = Modifier.height(48.dp)) {
                                 Box(
@@ -1408,7 +1796,10 @@ fun MainScreen(
                                     tintColor = Color(0x7818181C),
                                     blurRadius = 24.dp
                                 )
-                                .clickable { viewModel.openSettings() }
+                                .clickable {
+                                    haptics.perform(AppHapticKind.CLICK)
+                                    viewModel.openSettings()
+                                }
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1583,11 +1974,18 @@ fun MainScreen(
     }
 
     if (showLaunchSplash) {
-        LaunchTypographySplash(
-            targetWordmarkBounds = if (currentScreen == ScreenState.HOME && !isLocalMode) topWordmarkBounds else null,
-            accentColor = MaterialTheme.colorScheme.primary,
-            onFinished = { showLaunchSplash = false }
-        )
+        if (appTheme == AppTheme.METRO) {
+            MetroBootSplashOverlay(
+                onHingeStart = { isMetroBootHingeOpen = true },
+                onFinished = { showLaunchSplash = false }
+            )
+        } else {
+            LaunchTypographySplash(
+                targetWordmarkBounds = if (currentScreen == ScreenState.HOME && !isLocalMode) topWordmarkBounds else null,
+                accentColor = MaterialTheme.colorScheme.primary,
+                onFinished = { showLaunchSplash = false }
+            )
+        }
     }
 
     // Full Player Modal Sheet
@@ -1627,6 +2025,9 @@ fun MainScreen(
             onTrackMenuClick = { viewModel.openSongMenu(it) },
             onClose = { viewModel.closeFullPlayer() },
             appTheme = appTheme,
+            appThemeVariant = appThemeVariant,
+            customThemeImagePath = customThemeImagePath,
+            wallpaperOpacity = wallpaperOpacity,
             isQueueReorderable = isQueueReorderable,
             lyricsState = lyricsState,
             onSeekToPosition = { viewModel.seekToPosition(it) },
@@ -1658,12 +2059,26 @@ fun MainScreen(
 
     // In-App Update Dialog
     updateInfo?.let { info ->
+        val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            viewModel.refreshInstallPermission()
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    viewModel.refreshInstallPermission()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         UpdateDialog(
             updateInfo = info,
             currentVersion = viewModel.currentAppVersion,
             downloadProgress = downloadProgress,
             isDownloading = downloadProgress != null,
+            isReadyToInstall = downloadedApkFile?.exists() == true,
+            canInstallPackages = canInstallPackages,
             onUpdateClick = { viewModel.startUpdateDownload(context) },
+            onInstallClick = { viewModel.installReadyUpdate(context) },
             onDismiss = { viewModel.dismissUpdateDialog() }
         )
     }
@@ -1718,5 +2133,62 @@ fun MainScreen(
             isCustomImageTheme = isCustomImage
         )
     }
+    }
+}
+
+@Composable
+private fun KenjiThemeImageBackdrop(
+    wallpaperOpacity: Float
+) {
+    val clamped = wallpaperOpacity.coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.kenji_bg),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .scale(1.05f)
+                .clipToBounds()
+                .graphicsLayer { alpha = clamped },
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
+private fun CustomThemeImageBackdrop(
+    imagePath: String?,
+    wallpaperOpacity: Float
+) {
+    val clamped = wallpaperOpacity.coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        if (!imagePath.isNullOrEmpty()) {
+            val context = LocalContext.current
+            val customImageReq = remember(imagePath) {
+                ImageRequest.Builder(context)
+                    .data(File(imagePath))
+                    .size(360, 640)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = customImageReq,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.05f)
+                    .clipToBounds()
+                    .graphicsLayer { alpha = clamped },
+                contentScale = ContentScale.Crop
+            )
+        }
     }
 }

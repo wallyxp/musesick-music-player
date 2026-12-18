@@ -30,8 +30,8 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -237,7 +237,7 @@ fun AlbumDetailScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = "Loading album tracks...",

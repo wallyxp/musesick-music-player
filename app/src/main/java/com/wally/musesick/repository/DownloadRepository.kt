@@ -205,11 +205,33 @@ class DownloadRepository private constructor(
         val targetArtworkFile = File(downloadsDir, "$trackId.jpg")
 
         try {
-            // 1. Resolve Audio Stream URL via multi-tier InnerTube clients
-            val streamInfo = ytRepository.extractAudioStreamUrl(trackId)
-                ?: throw IllegalStateException("Audio stream could not be resolved for offline download")
+            // 1. Resolve Audio Stream URL candidates across VISIONOS / IOS / Android InnerTube tiers
+            val targetBitrate = SettingsRepository(context).getActiveNetworkAudioQuality().maxBitrateBps
+            val candidates = ytRepository.extractAudioStreamCandidates(trackId, targetBitrate)
+            if (candidates.isEmpty()) {
+                throw IllegalStateException("Audio stream could not be resolved for offline download")
+            }
 
             _activeDownloads.value = _activeDownloads.value + (trackId to 0.15f)
+
+            var succeededStream: AudioStreamInfo? = null
+            var lastError: Exception? = null
+            for (candidate in candidates) {
+                if (tmpAudioFile.exists()) tmpAudioFile.delete()
+                try {
+                    downloadStreamToFile(candidate, tmpAudioFile, trackId)
+                    if (tmpAudioFile.exists() && tmpAudioFile.length() > 0L) {
+                        succeededStream = candidate
+                        break
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Stream candidate itag=${candidate.itag} failed for $trackId: ${e.message}")
+                    lastError = e
+                }
+            }
+
+            val streamInfo = succeededStream
+                ?: throw (lastError ?: IllegalStateException("Failed to download audio stream"))
 
             val ext = when {
                 streamInfo.mimeType.contains("webm") -> "webm"
@@ -219,52 +241,12 @@ class DownloadRepository private constructor(
             }
             val targetAudioFile = File(downloadsDir, "$trackId.$ext")
 
-            // 2. Download Audio Stream
-            val url = URL(streamInfo.url)
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 20000
-                setRequestProperty("User-Agent", "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip")
-            }
-
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                val errorMsg = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                throw IOException("Server returned HTTP $responseCode: $errorMsg")
-            }
-
-            val totalBytes = connection.contentLengthLong.takeIf { it > 0 } ?: streamInfo.contentLength
-            var downloadedBytes = 0L
-
-            connection.inputStream.use { input ->
-                FileOutputStream(tmpAudioFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    var read: Int
-                    var lastReportedPercent = 15
-
-                    while (input.read(buffer).also { read = it } != -1) {
-                        output.write(buffer, 0, read)
-                        downloadedBytes += read
-
-                        if (totalBytes > 0) {
-                            val percent = (15 + ((downloadedBytes.toDouble() / totalBytes) * 75)).toInt()
-                            if (percent - lastReportedPercent >= 3) {
-                                lastReportedPercent = percent
-                                _activeDownloads.value = _activeDownloads.value + (trackId to (percent / 100f))
-                            }
-                        }
-                    }
-                    output.flush()
-                }
-            }
-
-            if (!tmpAudioFile.exists() || tmpAudioFile.length() == 0L) {
-                throw IllegalStateException("Downloaded file is empty")
-            }
-
-            // Rename tmp file to target m4a
+            // Move tmp file to target file safely
             if (targetAudioFile.exists()) targetAudioFile.delete()
-            tmpAudioFile.renameTo(targetAudioFile)
+            if (!tmpAudioFile.renameTo(targetAudioFile)) {
+                tmpAudioFile.copyTo(targetAudioFile, overwrite = true)
+                tmpAudioFile.delete()
+            }
 
             _activeDownloads.value = _activeDownloads.value + (trackId to 0.92f)
 
@@ -319,6 +301,96 @@ class DownloadRepository private constructor(
         }
     }
 
+    private fun downloadStreamToFile(
+        streamInfo: AudioStreamInfo,
+        destination: File,
+        trackId: String
+    ) {
+        val totalBytes = streamInfo.contentLength
+        val chunkSize = 524288L // 512 KB chunks avoid Google Video per-connection throttling
+        var lastReportedPercent = 15
+
+        if (totalBytes > 0L) {
+            var pos = 0L
+            FileOutputStream(destination).use { output ->
+                val buffer = ByteArray(16384)
+                while (pos < totalBytes) {
+                    val end = minOf(pos + chunkSize - 1L, totalBytes - 1L)
+                    val connection = (URL(streamInfo.url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15000
+                        readTimeout = 20000
+                        setRequestProperty("User-Agent", streamInfo.userAgent)
+                        setRequestProperty("Range", "bytes=$pos-$end")
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        val errorMsg = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                        connection.disconnect()
+                        throw IOException("Server returned HTTP $code at offset $pos: $errorMsg")
+                    }
+                    var chunkReadTotal = 0L
+                    connection.inputStream.use { input ->
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            chunkReadTotal += read
+                            pos += read
+                            val percent = (15 + ((pos.toDouble() / totalBytes) * 75)).toInt().coerceIn(15, 90)
+                            if (percent - lastReportedPercent >= 3) {
+                                lastReportedPercent = percent
+                                _activeDownloads.value = _activeDownloads.value + (trackId to (percent / 100f))
+                            }
+                        }
+                    }
+                    connection.disconnect()
+                    if (chunkReadTotal == 0L) break
+                }
+                output.flush()
+            }
+            if (pos < totalBytes && totalBytes > 0L) {
+                throw IOException("Incomplete download: got $pos of $totalBytes bytes")
+            }
+        } else {
+            // Unknown total length: send Range: bytes=0- (accepted by Google Video without connection reset)
+            val connection = (URL(streamInfo.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 20000
+                setRequestProperty("User-Agent", streamInfo.userAgent)
+                setRequestProperty("Range", "bytes=0-")
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val errorMsg = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                connection.disconnect()
+                throw IOException("Server returned HTTP $code: $errorMsg")
+            }
+            val resolvedTotal = connection.contentLengthLong
+            var downloadedBytes = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(16384)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                        downloadedBytes += read
+                        if (resolvedTotal > 0L) {
+                            val percent = (15 + ((downloadedBytes.toDouble() / resolvedTotal) * 75)).toInt().coerceIn(15, 90)
+                            if (percent - lastReportedPercent >= 3) {
+                                lastReportedPercent = percent
+                                _activeDownloads.value = _activeDownloads.value + (trackId to (percent / 100f))
+                            }
+                        }
+                    }
+                    output.flush()
+                }
+            }
+            connection.disconnect()
+        }
+        if (!destination.exists() || destination.length() == 0L) {
+            throw IllegalStateException("Downloaded file is empty")
+        }
+    }
+
     private fun downloadFile(urlStr: String, destination: File) {
         val url = URL(urlStr)
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -326,12 +398,17 @@ class DownloadRepository private constructor(
             readTimeout = 8000
             setRequestProperty("User-Agent", "Mozilla/5.0")
         }
+        if (conn.responseCode !in 200..299) {
+            conn.disconnect()
+            throw IOException("Artwork HTTP ${conn.responseCode}")
+        }
         conn.inputStream.use { input ->
             FileOutputStream(destination).use { output ->
                 input.copyTo(output)
                 output.flush()
             }
         }
+        conn.disconnect()
     }
 
     fun removeDownload(trackId: String): Boolean {

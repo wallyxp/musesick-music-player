@@ -1,6 +1,8 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.AppHapticKind
 import com.wally.musesick.ui.components.ThemedIcon
+import com.wally.musesick.ui.components.rememberAppHaptics
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,8 +36,8 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import com.wally.musesick.ui.theme.NothingRed
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -130,7 +132,7 @@ fun LocalTab(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Scanning device storage...",
@@ -217,13 +219,16 @@ fun LocalTrackCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
+                onClick = { haptics.trigger(AppHapticKind.CLICK, onClick) },
+                onLongClick = onLongClick?.let { longAction ->
+                    { haptics.trigger(AppHapticKind.LONG_PRESS, longAction) }
+                }
             )
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

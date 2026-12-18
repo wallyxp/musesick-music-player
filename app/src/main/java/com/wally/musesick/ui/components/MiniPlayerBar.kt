@@ -52,7 +52,6 @@ import com.wally.musesick.R
 import com.wally.musesick.model.AppTheme
 import com.wally.musesick.model.AudioFormat
 import com.wally.musesick.ui.theme.LocalAppTheme
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -210,6 +210,7 @@ fun SearchPillOrIcon(
     modifier: Modifier = Modifier
 ) {
     val appTheme = LocalAppTheme.current
+    val haptics = rememberAppHaptics()
     val isAqua = appTheme == AppTheme.AQUA
     val isKenji = appTheme == AppTheme.KENJI
 
@@ -238,7 +239,7 @@ fun SearchPillOrIcon(
                 tintColor = if (isAqua) Color(0x70071E33) else Color(0x7018181C),
                 blurRadius = 22.dp
             )
-            .clickable(onClick = onClick),
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) },
         shape = shape,
         color = if (isGlassmorphism && hazeState != null) Color.Transparent else surfaceColor,
         border = borderStroke,
@@ -364,6 +365,7 @@ fun SourceIconButton(
     modifier: Modifier = Modifier
 ) {
     val appTheme = LocalAppTheme.current
+    val haptics = rememberAppHaptics()
     val isAqua = appTheme == AppTheme.AQUA
     val isKenji = appTheme == AppTheme.KENJI
     val hazeState = LocalAppHazeState.current
@@ -432,6 +434,7 @@ fun NowPlayingPillBar(
     modifier: Modifier = Modifier
 ) {
     val track = state.currentTrack ?: return
+    val haptics = rememberAppHaptics()
     var verticalDragAccumulator by remember { mutableFloatStateOf(0f) }
 
     val appTheme = LocalAppTheme.current
@@ -467,8 +470,8 @@ fun NowPlayingPillBar(
                 }
             )
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onTripleTap
+                onClick = { haptics.trigger(AppHapticKind.CLICK, onClick) },
+                onLongClick = { haptics.trigger(AppHapticKind.LONG_PRESS, onTripleTap) }
             ),
         shape = RoundedCornerShape(30.dp),
         color = if (hazeState != null) Color.Transparent else themedGlassFallbackColor(appTheme),
@@ -536,7 +539,10 @@ fun NowPlayingPillBar(
 
                 // 2. Source icon + Track title and Artist (center)
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clipToBounds()
+                        .padding(end = 6.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Row(
@@ -570,14 +576,14 @@ fun NowPlayingPillBar(
 
                 // 3. Play/Pause + FastForward/Next (right, clean Apple Music style)
                 IconButton(
-                    onClick = onTogglePlayPause,
+                    onClick = { haptics.trigger(AppHapticKind.CLICK, onTogglePlayPause) },
                     modifier = Modifier.size(38.dp)
                 ) {
                     if (state.isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
+                        MetroCirclingDots(
+                            dotColor = Color.White,
+                            ringSize = 20.dp,
+                            dotRadius = 1.7.dp
                         )
                     } else {
                         ThemedIcon(
@@ -590,7 +596,7 @@ fun NowPlayingPillBar(
                 }
 
                 IconButton(
-                    onClick = onNext,
+                    onClick = { haptics.trigger(AppHapticKind.CLICK, onNext) },
                     modifier = Modifier.size(38.dp)
                 ) {
                     ThemedIcon(
@@ -649,7 +655,6 @@ fun MiniPlayerBar(
 
 enum class ForYouSection(val label: String) {
     SUGGESTED_FOR_YOU("Suggested For You"),
-    NEW_SONGS("New Songs"),
     PLAYLISTS("Playlists")
 }
 
@@ -663,6 +668,7 @@ fun ForYouFloatingSectionBar(
     modifier: Modifier = Modifier
 ) {
     val sections = availableSections.ifEmpty { listOf(ForYouSection.SUGGESTED_FOR_YOU) }
+    val haptics = rememberAppHaptics()
     val appTheme = LocalAppTheme.current
     val hazeState = LocalAppHazeState.current
     val accent = MaterialTheme.colorScheme.primary
@@ -792,7 +798,7 @@ fun ForYouFloatingSectionBar(
                                 .clickable(
                                     interactionSource = interactionSource,
                                     indication = null,
-                                    onClick = { onSectionSelected(section) }
+                                    onClick = { haptics.trigger(AppHapticKind.TICK) { onSectionSelected(section) } }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -805,18 +811,6 @@ fun ForYouFloatingSectionBar(
                             when (section) {
                                 ForYouSection.SUGGESTED_FOR_YOU -> ThemedIcon(
                                     imageVector = Icons.Rounded.Home,
-                                    contentDescription = section.label,
-                                    tint = iconTint,
-                                    modifier = iconModifier
-                                )
-                                ForYouSection.NEW_SONGS -> Icon(
-                                    painter = painterResource(
-                                        id = when (LocalAppTheme.current) {
-                                            AppTheme.KENJI -> R.drawable.ic_kenji_reels
-                                            AppTheme.AQUA -> R.drawable.ic_aqua_reels
-                                            else -> R.drawable.ic_reels_tune
-                                        }
-                                    ),
                                     contentDescription = section.label,
                                     tint = iconTint,
                                     modifier = iconModifier

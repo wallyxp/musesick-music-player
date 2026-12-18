@@ -32,8 +32,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import com.wally.musesick.ui.theme.NothingRed
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +50,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.GlassBackButton
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.ContentScale
@@ -171,7 +173,7 @@ fun ArtistTrackListScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Loading $titleText...",
@@ -209,24 +211,22 @@ fun ArtistTrackListScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        FilledTonalButton(
+                        AppleMusicPrimaryButton(
                             onClick = { onPlayAll(tracks) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(20.dp)
+                            modifier = Modifier.weight(1f)
                         ) {
                             ThemedIcon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Play All")
+                            Text("Play All", fontWeight = FontWeight.SemiBold)
                         }
 
-                        OutlinedButton(
+                        AppleMusicSecondaryButton(
                             onClick = { onShuffleAll(tracks) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(20.dp)
+                            modifier = Modifier.weight(1f)
                         ) {
                             ThemedIcon(imageVector = Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Shuffle")
+                            Text("Shuffle", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -259,10 +259,9 @@ fun ArtistTrackListScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                                MetroCirclingDots(
+                                    ringSize = 20.dp,
+                                    dotRadius = 1.7.dp
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(

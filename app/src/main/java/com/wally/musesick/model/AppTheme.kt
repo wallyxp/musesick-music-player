@@ -1,5 +1,6 @@
 package com.wally.musesick.model
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 data class ThemeVariantOption(
@@ -32,9 +33,36 @@ enum class AppTheme(
     CUSTOM_COLOR(
         displayName = "Choose Color",
         description = "Deep black background styled with your selected accent color and floating glassmorphism"
+    ),
+    METRO(
+        displayName = "Metro",
+        description = "Windows Phone 8 inspired pure #000000 AMOLED black UI with colorful Live Tiles and thin lowercase typography",
+        defaultVariant = "custom_color",
+        availableVariants = listOf(
+            ThemeVariantOption("win81_purple", "8.1 Purple"),
+            ThemeVariantOption("win81_orbs", "8.1 Orbs"),
+            ThemeVariantOption("win81_floral", "8.1 Tattoo"),
+            ThemeVariantOption("win81_facets", "8.1 Facets"),
+            ThemeVariantOption("win81_stripes", "8.1 Stripes"),
+            ThemeVariantOption("win81_teal", "8.1 Teal"),
+            ThemeVariantOption("aqua", "Aqua"),
+            ThemeVariantOption("kenji", "Kenji"),
+            ThemeVariantOption("custom_image", "Custom Background"),
+            ThemeVariantOption("custom_color", "Custom Color")
+        )
     );
 
+    val isClassic: Boolean
+        get() = this != METRO
+
     companion object {
+        val classicThemes: List<AppTheme> = listOf(
+            DEFAULT,
+            AQUA,
+            KENJI,
+            CUSTOM_IMAGE,
+            CUSTOM_COLOR
+        )
         fun fromString(value: String?): AppTheme {
             return try {
                 if (value == null) DEFAULT
@@ -69,3 +97,38 @@ val AccentColorPresets: List<ColorPreset> = listOf(
     ColorPreset("midnight_slate", "Midnight Slate", Color(0xFF607D8B), "#607D8B"),
     ColorPreset("neon_lime", "Neon Lime", Color(0xFF76FF03), "#76FF03")
 )
+
+@Immutable
+data class MetroFontSizes(
+    val panoramaSp: Int = 46,
+    val pivotSp: Int = 32,
+    val sectionSp: Int = 26,
+    val tileSp: Int = 16,
+    val listTitleSp: Int = 18,
+    val listSubtitleSp: Int = 13
+) {
+    fun clamped(): MetroFontSizes = copy(
+        panoramaSp = panoramaSp.coerceIn(28, 96),
+        pivotSp = pivotSp.coerceIn(18, 84),
+        sectionSp = sectionSp.coerceIn(16, 64),
+        tileSp = tileSp.coerceIn(11, 44),
+        listTitleSp = listTitleSp.coerceIn(12, 44),
+        listSubtitleSp = listSubtitleSp.coerceIn(10, 32)
+    )
+
+    companion object {
+        val Default = MetroFontSizes()
+    }
+}
+
+enum class PanoramaHeaderMode(val label: String) {
+    BRAND("musesick"),
+    TIME_GREETING("Time-Based Greeting"),
+    CUSTOM("Custom Text");
+
+    companion object {
+        fun fromString(value: String?): PanoramaHeaderMode {
+            return entries.firstOrNull { it.name == value } ?: BRAND
+        }
+    }
+}

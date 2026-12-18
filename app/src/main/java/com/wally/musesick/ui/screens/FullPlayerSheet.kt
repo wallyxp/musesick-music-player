@@ -69,12 +69,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Context
-import android.media.AudioManager
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.VolumeMute
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
@@ -92,7 +89,6 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -104,13 +100,17 @@ import com.wally.musesick.ui.components.AppleMenuGroup
 import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import com.wally.musesick.ui.components.AppleMenuMutedText
 import com.wally.musesick.ui.components.AppleMenuRow
+import com.wally.musesick.ui.components.AppleMusicDialog
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.rememberAppHaptics
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import kotlin.math.roundToInt
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -180,7 +180,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 
-private data class DraggableQueueItem(
+internal data class DraggableQueueItem(
     val sessionKey: String,
     val track: Track
 )
@@ -212,12 +212,57 @@ fun FullPlayerSheet(
     isLoved: Boolean = false,
     onToggleLove: (Track) -> Unit = {},
     appTheme: AppTheme = AppTheme.DEFAULT,
+    appThemeVariant: String = "",
+    customThemeImagePath: String? = null,
+    wallpaperOpacity: Float = 0.42f,
     onUpdateQueue: ((List<Track>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val track = state.currentTrack ?: return
+    if (appTheme == AppTheme.METRO) {
+        MetroFullPlayer(
+            state = state,
+            queue = queue,
+            onTogglePlayPause = onTogglePlayPause,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onSeek = onSeek,
+            onToggleShuffle = onToggleShuffle,
+            onToggleRepeat = onToggleRepeat,
+            onTrackSelect = onTrackSelect,
+            onReorderQueue = onReorderQueue,
+            onUpdateQueue = onUpdateQueue,
+            isQueueReorderable = isQueueReorderable,
+            onRemoveFromQueue = onRemoveFromQueue,
+            onTrackMenuClick = onTrackMenuClick,
+            onClose = onClose,
+            lyricsState = lyricsState,
+            onSeekToPosition = onSeekToPosition,
+            onShareTrack = onShareTrack,
+            isDownloaded = isDownloaded,
+            downloadProgress = downloadProgress,
+            onToggleDownload = onToggleDownload,
+            isLoved = isLoved,
+            onToggleLove = onToggleLove,
+            themeVariant = appThemeVariant,
+            customThemeImagePath = customThemeImagePath,
+            wallpaperOpacity = wallpaperOpacity,
+            modifier = modifier
+        )
+        return
+    }
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    val haptics = rememberAppHaptics()
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(hostView, showLyrics) {
+        if (showLyrics) {
+            hostView.keepScreenOn = true
+        }
+        onDispose {
+            hostView.keepScreenOn = false
+        }
+    }
     val canReorder = isQueueReorderable && queue.size > 1
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var heldIndex by remember { mutableStateOf<Int?>(null) }
@@ -352,10 +397,8 @@ fun FullPlayerSheet(
 
         if (showSleepTimerDialog) {
             val dynamicAccent = MaterialTheme.colorScheme.primary
-            AlertDialog(
+            AppleMusicDialog(
                 onDismissRequest = { showSleepTimerDialog = false },
-                containerColor = AppleMenuBg,
-                shape = RoundedCornerShape(18.dp),
                 title = {
                     Text(
                         text = "Sleep Timer",
@@ -396,8 +439,8 @@ fun FullPlayerSheet(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showSleepTimerDialog = false }) {
-                        Text("Close", color = AppleMenuMutedText)
+                    AppleMusicSecondaryButton(onClick = { showSleepTimerDialog = false }) {
+                        Text("Close", fontWeight = FontWeight.Medium)
                     }
                 }
             )
@@ -542,13 +585,6 @@ fun FullPlayerSheet(
             }
         }
 
-        val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-        val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-        var volumeFraction by remember {
-            mutableFloatStateOf(
-                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume.toFloat()
-            )
-        }
         var showMoreMenu by remember { mutableStateOf(false) }
 
         // Main Player UI Column (BitChord / Apple Music Layout)
@@ -668,7 +704,7 @@ fun FullPlayerSheet(
                                     tintColor = Color(0x2EFFFFFF),
                                     blurRadius = 18.dp
                                 )
-                                .clickable { showMoreMenu = true },
+                                .clickable { haptics.trigger(AppHapticKind.TICK) { showMoreMenu = true } },
                             contentAlignment = Alignment.Center
                         ) {
                             ThemedIcon(
@@ -741,6 +777,8 @@ fun FullPlayerSheet(
                                 blurRadius = 18.dp
                             )
                             .clickable {
+                                val nextDisliked = !isDisliked
+                                haptics.perform(if (nextDisliked) AppHapticKind.TOGGLE_ON else AppHapticKind.TOGGLE_OFF)
                                 val next = dislikedTracks.toMutableSet()
                                 if (isDisliked) next.remove(track.id) else next.add(track.id)
                                 dislikedTracks = next
@@ -767,7 +805,10 @@ fun FullPlayerSheet(
                                 tintColor = Color(if (isLoved) 0x55FF4D6D else 0x2EFFFFFF),
                                 blurRadius = 18.dp
                             )
-                            .clickable { onToggleLove(track) },
+                            .clickable {
+                                haptics.perform(if (!isLoved) AppHapticKind.TOGGLE_ON else AppHapticKind.TOGGLE_OFF)
+                                onToggleLove(track)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         ThemedIcon(
@@ -847,6 +888,7 @@ fun FullPlayerSheet(
                         }
                         .clip(CircleShape)
                         .clickable {
+                            haptics.perform(AppHapticKind.CLICK)
                             prevClickTrigger++
                             onPrevious()
                         },
@@ -864,7 +906,7 @@ fun FullPlayerSheet(
                     modifier = Modifier
                         .size(84.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onTogglePlayPause),
+                        .clickable { haptics.trigger(AppHapticKind.CLICK, onTogglePlayPause) },
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -876,10 +918,10 @@ fun FullPlayerSheet(
                         label = "full_play_pause_transition"
                     ) { (isPlaying, isBuffering) ->
                         if (isBuffering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(40.dp),
-                                color = Color.White,
-                                strokeWidth = 4.dp
+                            MetroCirclingDots(
+                                dotColor = Color.White,
+                                ringSize = 42.dp,
+                                dotRadius = 3.2.dp
                             )
                         } else {
                             ThemedIcon(
@@ -901,6 +943,7 @@ fun FullPlayerSheet(
                         }
                         .clip(CircleShape)
                         .clickable {
+                            haptics.perform(AppHapticKind.CLICK)
                             nextClickTrigger++
                             onNext()
                         },
@@ -915,53 +958,21 @@ fun FullPlayerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            // Volume Slider Row (matches reference thickness & icons)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ThemedIcon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeMute,
-                    contentDescription = "Volume down",
-                    tint = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp)
-                )
-                AppleMusicSlider(
-                    value = volumeFraction,
-                    onValueChange = { newFrac ->
-                        volumeFraction = newFrac
-                        val targetVol = (newFrac * maxVolume).toInt().coerceIn(0, maxVolume)
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                    },
-                    onValueChangeFinished = {},
-                    showThumb = false,
-                    baseTrackHeight = 6.dp,
-                    dragTrackHeight = 8.dp,
-                    modifier = Modifier.weight(1f)
-                )
-                ThemedIcon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Volume up",
-                    tint = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Bottom Action Bar: Queue List (Left) - Split Frosted Pill [Speaker | Timer] (Center) - Quote Lyrics Bubble (Right)
+            // Bottom Action Bar: Queue List (Left) - Split Frosted Pill [Share | Timer] (Center) - Quote Lyrics Bubble (Right)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 18.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Far Left: Queue list icon (matches screenshot)
-                IconButton(onClick = { showQueue = true }) {
+                IconButton(onClick = {
+                    haptics.perform(AppHapticKind.TICK)
+                    showQueue = true
+                }) {
                     ThemedIcon(
                         imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
                         contentDescription = "Queue (${queue.size})",
@@ -988,14 +999,14 @@ fun FullPlayerSheet(
                                 tintColor = Color(0x2EFFFFFF),
                                 blurRadius = 18.dp
                             )
-                            .clickable { onShareTrack(track) },
+                            .clickable { haptics.trigger(AppHapticKind.CLICK) { onShareTrack(track) } },
                         contentAlignment = Alignment.Center
                     ) {
                         ThemedIcon(
-                            imageVector = Icons.Rounded.Speaker,
-                            contentDescription = "Output / Share",
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share",
                             tint = Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
 
@@ -1009,7 +1020,7 @@ fun FullPlayerSheet(
                                 tintColor = Color(if (sleepTimerSecondsLeft != null) 0x55FFFFFF else 0x2EFFFFFF),
                                 blurRadius = 18.dp
                             )
-                            .clickable { showSleepTimerDialog = true },
+                            .clickable { haptics.trigger(AppHapticKind.CLICK) { showSleepTimerDialog = true } },
                         contentAlignment = Alignment.Center
                     ) {
                         ThemedIcon(
@@ -1023,7 +1034,10 @@ fun FullPlayerSheet(
 
                 // Far Right: Speech bubble with quote marks (matches screenshot)
                 IconButton(
-                    onClick = { showLyrics = !showLyrics },
+                    onClick = {
+                        haptics.perform(AppHapticKind.TICK)
+                        showLyrics = !showLyrics
+                    },
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
@@ -1365,7 +1379,7 @@ private fun SquigglyPlayerSeekbar(
 
     // Active wave color: Aqua, Kenji, and Custom Color use their themed accent; Default/Image use crisp white
     val activeColor = when (appTheme) {
-        AppTheme.AQUA, AppTheme.KENJI, AppTheme.CUSTOM_COLOR -> primaryColor
+        AppTheme.AQUA, AppTheme.KENJI, AppTheme.CUSTOM_COLOR, AppTheme.CUSTOM_IMAGE -> primaryColor
         else -> Color.White
     }
     val inactiveTrackColor = Color.White.copy(alpha = 0.28f)
@@ -1444,6 +1458,7 @@ private fun SquigglyPlayerSeekbar(
 
     val thumbRadiusDp = if (isAqua) 18.dp else 9.dp
     val thumbSizeDp = if (isAqua) 36.dp else 18.dp
+    val haptics = rememberAppHaptics()
 
     BoxWithConstraints(
         modifier = modifier
@@ -1454,10 +1469,12 @@ private fun SquigglyPlayerSeekbar(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     isInteracting = true
+                    haptics.perform(AppHapticKind.TICK)
 
                     val thumbRadiusPx = thumbRadiusDp.toPx()
                     val usablePx = (size.width - thumbRadiusPx * 2f).coerceAtLeast(1f)
                     val initialFraction = ((down.position.x - thumbRadiusPx) / usablePx).coerceIn(0f, 1f)
+                    var lastHapticBucket = (initialFraction * 20f).toInt()
                     onSeek(initialFraction)
 
                     val pointerId = down.id
@@ -1473,12 +1490,18 @@ private fun SquigglyPlayerSeekbar(
                             change.consume()
                             isDragging = true
                             val fraction = ((change.position.x - thumbRadiusPx) / usablePx).coerceIn(0f, 1f)
+                            val bucket = (fraction * 20f).toInt()
+                            if (bucket != lastHapticBucket) {
+                                lastHapticBucket = bucket
+                                haptics.perform(AppHapticKind.SEGMENT_TICK)
+                            }
                             onSeek(fraction)
                         }
                     }
 
                     isInteracting = false
                     isDragging = false
+                    haptics.perform(AppHapticKind.TICK)
                     onSeekFinished()
                 }
             },
@@ -1609,7 +1632,9 @@ private fun SquigglyPlayerSeekbar(
                         shadowElevation = if (isInteracting) 8f else 2f
                     }
                     .clip(CircleShape)
-                    .background(if (appTheme == AppTheme.CUSTOM_COLOR) primaryColor else Color.White)
+                    .background(
+                        if (appTheme == AppTheme.CUSTOM_COLOR || appTheme == AppTheme.CUSTOM_IMAGE) primaryColor else Color.White
+                    )
                     .border(
                         1.5.dp,
                         Color.White.copy(alpha = 0.85f),
@@ -1631,7 +1656,9 @@ fun AppleMusicSlider(
     modifier: Modifier = Modifier
 ) {
     val clamped = value.coerceIn(0f, 1f)
+    val haptics = rememberAppHaptics()
     var isDragging by remember { mutableStateOf(false) }
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1639,6 +1666,7 @@ fun AppleMusicSlider(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val width = size.width.toFloat().coerceAtLeast(1f)
+                    haptics.perform(AppHapticKind.TICK)
                     onValueChange((offset.x / width).coerceIn(0f, 1f))
                     onValueChangeFinished()
                 }
@@ -1648,19 +1676,31 @@ fun AppleMusicSlider(
                     onDragStart = { offset ->
                         isDragging = true
                         val width = size.width.toFloat().coerceAtLeast(1f)
-                        onValueChange((offset.x / width).coerceIn(0f, 1f))
+                        val frac = (offset.x / width).coerceIn(0f, 1f)
+                        lastHapticBucket = (frac * 20f).toInt()
+                        haptics.perform(AppHapticKind.TICK)
+                        onValueChange(frac)
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         val width = size.width.toFloat().coerceAtLeast(1f)
-                        onValueChange((change.position.x / width).coerceIn(0f, 1f))
+                        val frac = (change.position.x / width).coerceIn(0f, 1f)
+                        val bucket = (frac * 20f).toInt()
+                        if (bucket != lastHapticBucket) {
+                            lastHapticBucket = bucket
+                            haptics.perform(AppHapticKind.SEGMENT_TICK)
+                        }
+                        onValueChange(frac)
                     },
                     onDragEnd = {
                         isDragging = false
+                        lastHapticBucket = -1
+                        haptics.perform(AppHapticKind.TICK)
                         onValueChangeFinished()
                     },
                     onDragCancel = {
                         isDragging = false
+                        lastHapticBucket = -1
                         onValueChangeFinished()
                     }
                 )

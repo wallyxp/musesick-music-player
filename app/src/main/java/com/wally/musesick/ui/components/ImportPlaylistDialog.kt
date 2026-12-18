@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +47,8 @@ fun ImportPlaylistDialog(
     var urlInput by remember { mutableStateOf("") }
     val dynamicAccent = MaterialTheme.colorScheme.primary
 
-    AlertDialog(
+    AppleMusicDialog(
         onDismissRequest = { if (!isImporting) onDismiss() },
-        containerColor = AppleMenuBg,
-        shape = RoundedCornerShape(18.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppleMenuIconBadge(
@@ -129,10 +126,9 @@ fun ImportPlaylistDialog(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = dynamicAccent,
-                            strokeWidth = 2.dp
+                        MetroCirclingDots(
+                            ringSize = 18.dp,
+                            dotRadius = 1.6.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -145,28 +141,24 @@ fun ImportPlaylistDialog(
             }
         },
         confirmButton = {
-            Button(
+            AppleMusicPrimaryButton(
                 onClick = {
                     if (urlInput.isNotBlank() && !isImporting) {
                         onImport(urlInput.trim())
                     }
                 },
                 enabled = urlInput.isNotBlank() && !isImporting,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = dynamicAccent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                containerColor = dynamicAccent
             ) {
                 Text("Import", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(
+            AppleMusicSecondaryButton(
                 onClick = onDismiss,
                 enabled = !isImporting
             ) {
-                Text("Cancel", color = AppleMenuMutedText)
+                Text("Cancel", fontWeight = FontWeight.Medium)
             }
         }
     )

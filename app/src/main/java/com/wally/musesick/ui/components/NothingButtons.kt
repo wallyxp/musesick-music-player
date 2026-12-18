@@ -110,6 +110,9 @@ fun Modifier.frostedGlassBlur(
     backgroundColor: Color = Color(0xFF141416)
 ): Modifier = composed {
     val appTheme = LocalAppTheme.current
+    if (appTheme == AppTheme.METRO) {
+        return@composed this.background(Color.Black)
+    }
     val resolvedTint = when (appTheme) {
         AppTheme.AQUA -> AquaGlassTint
         AppTheme.KENJI -> KenjiGlassTint
@@ -149,6 +152,7 @@ fun NothingPillButton(
     modifier: Modifier = Modifier,
     hasRedDot: Boolean = false
 ) {
+    val haptics = rememberAppHaptics()
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
@@ -158,7 +162,7 @@ fun NothingPillButton(
                 color = if (isSelected) NothingTextPrimary else NothingBorder,
                 shape = RoundedCornerShape(24.dp)
             )
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.TICK, onClick) }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -196,6 +200,7 @@ fun NothingCircleButton(
     isPrimary: Boolean = false,
     contentDescription: String? = null
 ) {
+    val haptics = rememberAppHaptics()
     Box(
         modifier = modifier
             .size(size)
@@ -206,7 +211,7 @@ fun NothingCircleButton(
                 color = if (isPrimary) NothingTextPrimary else NothingBorder,
                 shape = CircleShape
             )
-            .clickable(onClick = onClick),
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -271,6 +276,7 @@ fun GlassmorphicCircleButton(
     isGlassmorphism: Boolean = true
 ) {
     val appTheme = LocalAppTheme.current
+    val haptics = rememberAppHaptics()
     val isAqua = appTheme == AppTheme.AQUA
     val isKenji = appTheme == AppTheme.KENJI
     val hazeState = LocalAppHazeState.current
@@ -307,7 +313,9 @@ fun GlassmorphicCircleButton(
                 tintColor = bg,
                 blurRadius = 18.dp
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled) {
+                haptics.trigger(AppHapticKind.CLICK, onClick)
+            },
         shape = CircleShape,
         color = if (isGlassmorphism && hazeState != null) Color.Transparent else bg,
         border = borderStroke,
@@ -349,6 +357,34 @@ fun GlassBackButton(
     isGlassmorphism: Boolean = true
 ) {
     val appTheme = LocalAppTheme.current
+    val haptics = rememberAppHaptics()
+    if (appTheme == AppTheme.METRO) {
+        val metroSize = minOf(size, 38.dp)
+        Surface(
+            modifier = modifier
+                .size(metroSize)
+                .clip(CircleShape)
+                .clickable { haptics.trigger(AppHapticKind.TICK, onClick) },
+            shape = CircleShape,
+            color = Color.Black,
+            border = BorderStroke(1.7.dp, Color.White),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(minOf(iconSize, 19.dp))
+                )
+            }
+        }
+        return
+    }
     val isAqua = appTheme == AppTheme.AQUA
     val isKenji = appTheme == AppTheme.KENJI
     val hazeState = LocalAppHazeState.current
@@ -378,7 +414,7 @@ fun GlassBackButton(
                 tintColor = bg,
                 blurRadius = 18.dp
             )
-            .clickable(onClick = onClick),
+            .clickable { haptics.trigger(AppHapticKind.TICK, onClick) },
         shape = CircleShape,
         color = if (isGlassmorphism && hazeState != null) Color.Transparent else bg,
         border = borderStroke,

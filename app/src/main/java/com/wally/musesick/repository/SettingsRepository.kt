@@ -2,8 +2,12 @@ package com.wally.musesick.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import com.wally.musesick.model.AppTheme
+import com.wally.musesick.model.MetroFontSizes
+import com.wally.musesick.model.PanoramaHeaderMode
 import com.wally.musesick.model.PlayerStyle
 import com.wally.musesick.model.SpotifyAccountInfo
 import com.wally.musesick.model.UserProfile
@@ -27,7 +31,21 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_CUSTOM_ACCENT_COLOR = "custom_accent_color"
         private const val KEY_CUSTOM_THEME_IMAGE_PATH = "custom_theme_image_path"
         private const val KEY_ANIMATIONS_ENABLED = "animations_enabled"
-        private const val KEY_SUGGESTED_SONGS_ENABLED = "suggested_songs_enabled"
+        private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        private const val KEY_LIVE_TILES_ENABLED = "metro_live_tiles_enabled"
+        private const val KEY_LIVE_TILE_INTERVAL_SEC = "metro_live_tile_interval_sec"
+        private const val KEY_LIVE_TILE_INTERVAL_SEC_FLOAT = "metro_live_tile_interval_sec_f"
+        private const val KEY_METRO_PANORAMA_MODE = "metro_panorama_header_mode"
+        private const val KEY_METRO_PANORAMA_CUSTOM_TEXT = "metro_panorama_custom_text"
+        private const val KEY_WALLPAPER_OPACITY = "wallpaper_opacity"
+        private const val KEY_METRO_FONT_PANORAMA = "metro_font_panorama_sp"
+        private const val KEY_METRO_FONT_PIVOT = "metro_font_pivot_sp"
+        private const val KEY_METRO_FONT_SECTION = "metro_font_section_sp"
+        private const val KEY_METRO_FONT_TILE = "metro_font_tile_sp"
+        private const val KEY_METRO_FONT_LIST_TITLE = "metro_font_list_title_sp"
+        private const val KEY_METRO_FONT_LIST_SUBTITLE = "metro_font_list_subtitle_sp"
+        private const val KEY_WIFI_AUDIO_QUALITY = "wifi_audio_quality"
+        private const val KEY_MOBILE_AUDIO_QUALITY = "mobile_audio_quality"
         private const val KEY_YT_MUSIC_COOKIE = "yt_music_cookie"
         private const val KEY_YT_USER_NAME = "yt_user_name"
         private const val KEY_YT_USER_HANDLE = "yt_user_handle"
@@ -305,12 +323,135 @@ class SettingsRepository(private val context: Context) {
         prefs.edit().putBoolean(KEY_ANIMATIONS_ENABLED, enabled).apply()
     }
 
-    fun isSuggestedSongsEnabled(): Boolean {
-        return prefs.getBoolean(KEY_SUGGESTED_SONGS_ENABLED, true)
+    fun isHapticsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
     }
 
-    fun setSuggestedSongsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SUGGESTED_SONGS_ENABLED, enabled).apply()
+    fun setHapticsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
+    }
+
+    fun isLiveTilesEnabled(): Boolean {
+        return prefs.getBoolean(KEY_LIVE_TILES_ENABLED, true)
+    }
+
+    fun setLiveTilesEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_TILES_ENABLED, enabled).apply()
+    }
+
+    fun getLiveTileIntervalSeconds(): Float {
+        val raw = if (prefs.contains(KEY_LIVE_TILE_INTERVAL_SEC_FLOAT)) {
+            prefs.getFloat(KEY_LIVE_TILE_INTERVAL_SEC_FLOAT, 5.0f)
+        } else {
+            prefs.getInt(KEY_LIVE_TILE_INTERVAL_SEC, 5).toFloat()
+        }
+        return ((raw * 10f).toInt() / 10f).coerceIn(1.0f, 15.0f)
+    }
+
+    fun setLiveTileIntervalSeconds(seconds: Float) {
+        val rounded = (kotlin.math.round(seconds * 10f) / 10f).coerceIn(1.0f, 15.0f)
+        prefs.edit().putFloat(KEY_LIVE_TILE_INTERVAL_SEC_FLOAT, rounded).apply()
+    }
+
+    fun getPanoramaHeaderMode(): PanoramaHeaderMode {
+        return PanoramaHeaderMode.fromString(
+            prefs.getString(KEY_METRO_PANORAMA_MODE, PanoramaHeaderMode.BRAND.name)
+        )
+    }
+
+    fun setPanoramaHeaderMode(mode: PanoramaHeaderMode) {
+        prefs.edit().putString(KEY_METRO_PANORAMA_MODE, mode.name).apply()
+    }
+
+    fun getPanoramaCustomText(): String {
+        return prefs.getString(KEY_METRO_PANORAMA_CUSTOM_TEXT, "") ?: ""
+    }
+
+    fun setPanoramaCustomText(text: String) {
+        prefs.edit().putString(KEY_METRO_PANORAMA_CUSTOM_TEXT, text).apply()
+    }
+
+    fun getWallpaperOpacity(): Float {
+        return prefs.getFloat(KEY_WALLPAPER_OPACITY, 0.42f).coerceIn(0f, 1f)
+    }
+
+    fun setWallpaperOpacity(opacity: Float) {
+        prefs.edit().putFloat(KEY_WALLPAPER_OPACITY, opacity.coerceIn(0f, 1f)).apply()
+    }
+
+    fun getMetroFontSizes(): MetroFontSizes {
+        val def = MetroFontSizes.Default
+        return MetroFontSizes(
+            panoramaSp = prefs.getInt(KEY_METRO_FONT_PANORAMA, def.panoramaSp),
+            pivotSp = prefs.getInt(KEY_METRO_FONT_PIVOT, def.pivotSp),
+            sectionSp = prefs.getInt(KEY_METRO_FONT_SECTION, def.sectionSp),
+            tileSp = prefs.getInt(KEY_METRO_FONT_TILE, def.tileSp),
+            listTitleSp = prefs.getInt(KEY_METRO_FONT_LIST_TITLE, def.listTitleSp),
+            listSubtitleSp = prefs.getInt(KEY_METRO_FONT_LIST_SUBTITLE, def.listSubtitleSp)
+        ).clamped()
+    }
+
+    fun setMetroFontSizes(sizes: MetroFontSizes) {
+        val clamped = sizes.clamped()
+        prefs.edit()
+            .putInt(KEY_METRO_FONT_PANORAMA, clamped.panoramaSp)
+            .putInt(KEY_METRO_FONT_PIVOT, clamped.pivotSp)
+            .putInt(KEY_METRO_FONT_SECTION, clamped.sectionSp)
+            .putInt(KEY_METRO_FONT_TILE, clamped.tileSp)
+            .putInt(KEY_METRO_FONT_LIST_TITLE, clamped.listTitleSp)
+            .putInt(KEY_METRO_FONT_LIST_SUBTITLE, clamped.listSubtitleSp)
+            .apply()
+    }
+
+    fun resetMetroFontSizes(): MetroFontSizes {
+        setMetroFontSizes(MetroFontSizes.Default)
+        return MetroFontSizes.Default
+    }
+
+    enum class AudioQualityPreset(
+        val key: String,
+        val label: String,
+        val subtitle: String,
+        val ytSuggestedQuality: String,
+        val maxBitrateBps: Long
+    ) {
+        AUTO("AUTO", "Auto", "Adaptive quality", "default", Long.MAX_VALUE),
+        HIGH("HIGH", "High", "Best available (~160-256 kbps)", "hd720", Long.MAX_VALUE),
+        MEDIUM("MEDIUM", "Normal", "Balanced (~128 kbps)", "medium", 145_000L),
+        LOW("LOW", "Data Saver", "Low data (~48-64 kbps)", "small", 75_000L);
+
+        companion object {
+            fun fromKey(key: String?): AudioQualityPreset {
+                return entries.firstOrNull { it.key == key } ?: HIGH
+            }
+        }
+    }
+
+    fun getWifiAudioQuality(): AudioQualityPreset {
+        return AudioQualityPreset.fromKey(prefs.getString(KEY_WIFI_AUDIO_QUALITY, AudioQualityPreset.HIGH.key))
+    }
+
+    fun setWifiAudioQuality(preset: AudioQualityPreset) {
+        prefs.edit().putString(KEY_WIFI_AUDIO_QUALITY, preset.key).apply()
+    }
+
+    fun getMobileAudioQuality(): AudioQualityPreset {
+        val raw = prefs.getString(KEY_MOBILE_AUDIO_QUALITY, AudioQualityPreset.MEDIUM.key)
+        return AudioQualityPreset.fromKey(raw)
+    }
+
+    fun setMobileAudioQuality(preset: AudioQualityPreset) {
+        prefs.edit().putString(KEY_MOBILE_AUDIO_QUALITY, preset.key).apply()
+    }
+
+    fun getActiveNetworkAudioQuality(): AudioQualityPreset {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val isCellular = caps != null &&
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        return if (isCellular) getMobileAudioQuality() else getWifiAudioQuality()
     }
 
     suspend fun saveCustomThemeImage(sourceUri: Uri): String? = withContext(Dispatchers.IO) {

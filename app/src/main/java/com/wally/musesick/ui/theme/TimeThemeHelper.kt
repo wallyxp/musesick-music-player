@@ -88,5 +88,24 @@ object TimeThemeHelper {
     fun getCurrentHour(): Int {
         return Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     }
+
+    /**
+     * Warm, Claude-style lowercase time-of-day greeting for the Metro panorama header.
+     */
+    fun getClaudeGreeting(
+        hour: Int = getCurrentHour(),
+        userName: String? = null
+    ): String {
+        val base = when (hour) {
+            in 5..11 -> "good morning"
+            in 12..16 -> "good afternoon"
+            in 17..21 -> "good evening"
+            else -> "happy late night"
+        }
+        val cleanName = userName?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("Guest", ignoreCase = true) }
+            ?.lowercase()
+        return if (cleanName != null) "$base, $cleanName" else base
+    }
 }
 

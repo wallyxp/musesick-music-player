@@ -38,6 +38,9 @@ import androidx.compose.material3.Text
 import com.wally.musesick.ui.components.AppleDropdownMenu
 import com.wally.musesick.ui.components.AppleDropdownMenuItem
 import com.wally.musesick.ui.components.AppleMenuDestructiveRed
+import com.wally.musesick.ui.components.AppleMusicCard
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -102,9 +105,8 @@ fun PlaylistsTab(
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(
-                            onClick = onImportPlaylistClick,
-                            shape = RoundedCornerShape(16.dp)
+                        AppleMusicSecondaryButton(
+                            onClick = onImportPlaylistClick
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Link,
@@ -112,11 +114,10 @@ fun PlaylistsTab(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import Link")
+                            Text("Import Link", fontWeight = FontWeight.SemiBold)
                         }
-                        FilledTonalButton(
-                            onClick = onCreatePlaylistClick,
-                            shape = RoundedCornerShape(16.dp)
+                        AppleMusicPrimaryButton(
+                            onClick = onCreatePlaylistClick
                         ) {
                             ThemedIcon(
                                 imageVector = Icons.Default.Add,
@@ -124,7 +125,7 @@ fun PlaylistsTab(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Create")
+                            Text("Create", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -159,13 +160,12 @@ private fun PlaylistItemCard(
     onDeleteClick: (() -> Unit)? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val isUserCreated = !playlist.id.startsWith("suggested_")
+    val isUserCreated = !isSuggestedOrReadOnlyPlaylist(playlist.id)
 
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp)
+    AppleMusicCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        onClick = onClick
     ) {
         Column {
             Box(

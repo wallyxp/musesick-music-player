@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,7 +25,9 @@ fun NothingSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val haptics = rememberAppHaptics()
     var isDragging by remember { mutableFloatStateOf(-1f) }
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
 
     val displayValue = if (isDragging >= 0f) isDragging else value.coerceIn(0f, 1f)
 
@@ -36,6 +39,7 @@ fun NothingSlider(
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
                     val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+                    haptics.perform(AppHapticKind.TICK)
                     onValueChange(fraction)
                 }
             }
@@ -43,19 +47,31 @@ fun NothingSlider(
                 if (!enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = { offset ->
-                        isDragging = (offset.x / size.width).coerceIn(0f, 1f)
+                        val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                        isDragging = frac
+                        lastHapticBucket = (frac * 20f).toInt()
+                        haptics.perform(AppHapticKind.TICK)
                     },
                     onDragEnd = {
                         if (isDragging >= 0f) {
+                            haptics.perform(AppHapticKind.TICK)
                             onValueChange(isDragging)
                             isDragging = -1f
                         }
+                        lastHapticBucket = -1
                     },
                     onDragCancel = {
                         isDragging = -1f
+                        lastHapticBucket = -1
                     },
                     onDrag = { change, _ ->
-                        isDragging = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val frac = (change.position.x / size.width).coerceIn(0f, 1f)
+                        isDragging = frac
+                        val bucket = (frac * 20f).toInt()
+                        if (bucket != lastHapticBucket) {
+                            lastHapticBucket = bucket
+                            haptics.perform(AppHapticKind.SEGMENT_TICK)
+                        }
                     }
                 )
             }

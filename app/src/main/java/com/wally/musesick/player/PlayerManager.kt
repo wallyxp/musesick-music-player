@@ -17,6 +17,7 @@ import com.wally.musesick.model.PlaybackState
 import com.wally.musesick.model.PlaybackStatus
 import com.wally.musesick.model.Track
 import com.wally.musesick.repository.DownloadRepository
+import com.wally.musesick.repository.SettingsRepository
 import com.wally.musesick.repository.YouTubeRepository
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -45,11 +46,14 @@ class PlayerManager private constructor(private val context: Context) {
 
     // Local Audio Player
     private var localPlayer: MediaPlayer? = null
+    private var isLocalPrepared = false
 
     // YouTube Headless WebView Audio Bridge
     private var webView: WebView? = null
     private var isWebViewReady = false
     private var pendingVideoId: String? = null
+    private var suppressStaleWebViewPause = false
+    private var bufferingRevealPauseRequested = false
 
     private var progressJob: Job? = null
 
@@ -130,9 +134,16 @@ class PlayerManager private constructor(private val context: Context) {
                                 AndroidBridge.onError(event.data);
                             }
 
-                            function playVideo(id) {
+                            function playVideo(id, quality) {
                                 if (player && player.loadVideoById) {
-                                    player.loadVideoById(id);
+                                    if (quality && quality !== 'default') {
+                                        player.loadVideoById({ videoId: id, suggestedQuality: quality });
+                                        if (player.setPlaybackQuality) {
+                                            player.setPlaybackQuality(quality);
+                                        }
+                                    } else {
+                                        player.loadVideoById(id);
+                                    }
                                 }
                             }
 
@@ -193,19 +204,32 @@ class PlayerManager private constructor(private val context: Context) {
         fun onStateChange(state: Int) {
             mainHandler.post {
                 val current = _playbackState.value
+                if (current.currentTrack?.isLocal != false) return@post
                 when (state) {
                     1 -> { // Playing
+                        suppressStaleWebViewPause = false
+                        bufferingRevealPauseRequested = false
                         _playbackState.value = current.copy(status = PlaybackStatus.PLAYING, errorMessage = null)
                         notifyService()
                     }
                     2 -> { // Paused
+                        if (suppressStaleWebViewPause) {
+                            suppressStaleWebViewPause = false
+                            return@post
+                        }
+                        bufferingRevealPauseRequested = false
                         _playbackState.value = current.copy(status = PlaybackStatus.PAUSED)
                         notifyService()
                     }
                     3 -> { // Buffering
-                        _playbackState.value = current.copy(status = PlaybackStatus.BUFFERING)
+                        suppressStaleWebViewPause = false
+                        if (!bufferingRevealPauseRequested) {
+                            _playbackState.value = current.copy(status = PlaybackStatus.BUFFERING)
+                        }
                     }
                     0 -> { // Ended
+                        suppressStaleWebViewPause = false
+                        bufferingRevealPauseRequested = false
                         handleTrackCompletion()
                     }
                 }
@@ -230,7 +254,11 @@ class PlayerManager private constructor(private val context: Context) {
         @JavascriptInterface
         fun onError(errorCode: Int) {
             mainHandler.post {
-                _playbackState.value = _playbackState.value.copy(
+                val current = _playbackState.value
+                if (current.currentTrack?.isLocal != false) return@post
+                suppressStaleWebViewPause = false
+                bufferingRevealPauseRequested = false
+                _playbackState.value = current.copy(
                     status = PlaybackStatus.ERROR,
                     errorMessage = "Streaming error (Code $errorCode)"
                 )
@@ -278,6 +306,11 @@ class PlayerManager private constructor(private val context: Context) {
             }
         }
 
+        val wasPlayingYouTube = _playbackState.value.currentTrack?.isLocal == false && _playbackState.value.isPlaying
+        bufferingRevealPauseRequested = false
+        isLocalPrepared = false
+        suppressStaleWebViewPause = wasPlayingYouTube
+
         _playbackState.value = _playbackState.value.copy(
             status = PlaybackStatus.BUFFERING,
             currentTrack = effectiveTrack,
@@ -287,7 +320,9 @@ class PlayerManager private constructor(private val context: Context) {
         )
 
         stopLocalPlayer()
-        pauseYouTube()
+        if (effectiveTrack.isLocal || wasPlayingYouTube) {
+            pauseYouTube()
+        }
 
         if (effectiveTrack.isLocal) {
             playLocalTrack(effectiveTrack)
@@ -359,14 +394,23 @@ class PlayerManager private constructor(private val context: Context) {
                     setDataSource(context, Uri.parse(pathOrUri))
                 }
                 setOnPreparedListener { player ->
-                    player.start()
-                    _playbackState.value = _playbackState.value.copy(
-                        status = PlaybackStatus.PLAYING,
-                        durationMs = player.duration.toLong(),
-                        errorMessage = null
-                    )
-                    startProgressLoop()
-                    notifyService()
+                    isLocalPrepared = true
+                    bufferingRevealPauseRequested = false
+                    if (_playbackState.value.status != PlaybackStatus.PAUSED) {
+                        player.start()
+                        _playbackState.value = _playbackState.value.copy(
+                            status = PlaybackStatus.PLAYING,
+                            durationMs = player.duration.toLong(),
+                            errorMessage = null
+                        )
+                        startProgressLoop()
+                        notifyService()
+                    } else {
+                        _playbackState.value = _playbackState.value.copy(
+                            durationMs = player.duration.toLong(),
+                            errorMessage = null
+                        )
+                    }
                 }
                 setOnCompletionListener {
                     handleTrackCompletion()
@@ -391,9 +435,10 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     private fun playYouTubeVideo(videoId: String) {
+        val quality = SettingsRepository(context).getActiveNetworkAudioQuality().ytSuggestedQuality
         mainHandler.post {
             if (isWebViewReady && webView != null) {
-                webView?.evaluateJavascript("playVideo('$videoId');", null)
+                webView?.evaluateJavascript("playVideo('$videoId', '$quality');", null)
             } else {
                 pendingVideoId = videoId
             }
@@ -404,15 +449,38 @@ class PlayerManager private constructor(private val context: Context) {
         val state = _playbackState.value
         val track = state.currentTrack ?: return
 
-        if (state.isPlaying) {
-            pause()
-        } else {
-            resume()
+        when {
+            state.isPlaying -> pause()
+            state.isBuffering -> revealPauseWhileLoading(track)
+            else -> resume()
         }
+    }
+
+    private fun revealPauseWhileLoading(track: Track) {
+        bufferingRevealPauseRequested = true
+        _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PLAYING)
+        if (track.isLocal) {
+            localPlayer?.let { mp ->
+                if (isLocalPrepared && !mp.isPlaying) {
+                    mp.start()
+                    startProgressLoop()
+                }
+            }
+        } else {
+            mainHandler.post {
+                webView?.evaluateJavascript(
+                    "if (player && player.getPlayerState && (player.getPlayerState() === 2 || player.getPlayerState() === 5)) { resumeVideo(); }",
+                    null
+                )
+            }
+        }
+        notifyService()
     }
 
     fun pause() {
         val track = _playbackState.value.currentTrack ?: return
+        suppressStaleWebViewPause = false
+        bufferingRevealPauseRequested = false
         if (track.isLocal) {
             localPlayer?.let {
                 if (it.isPlaying) it.pause()
@@ -426,11 +494,15 @@ class PlayerManager private constructor(private val context: Context) {
 
     fun resume() {
         val track = _playbackState.value.currentTrack ?: return
+        suppressStaleWebViewPause = false
+        bufferingRevealPauseRequested = false
         if (track.isLocal) {
             localPlayer?.let {
-                it.start()
+                if (isLocalPrepared && !it.isPlaying) {
+                    it.start()
+                    startProgressLoop()
+                }
                 _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PLAYING)
-                startProgressLoop()
             }
         } else {
             mainHandler.post {
@@ -611,6 +683,7 @@ class PlayerManager private constructor(private val context: Context) {
 
     private fun stopLocalPlayer() {
         stopProgressLoop()
+        isLocalPrepared = false
         try {
             localPlayer?.stop()
             localPlayer?.release()
@@ -622,6 +695,8 @@ class PlayerManager private constructor(private val context: Context) {
     }
 
     fun stop() {
+        suppressStaleWebViewPause = false
+        bufferingRevealPauseRequested = false
         stopProgressLoop()
         stopLocalPlayer()
         mainHandler.post {

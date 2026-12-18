@@ -32,8 +32,8 @@ import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -58,7 +58,11 @@ import com.wally.musesick.model.Album
 import com.wally.musesick.model.Artist
 import com.wally.musesick.model.PlaybackState
 import com.wally.musesick.model.SearchResult
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.rememberAppHaptics
 import com.wally.musesick.model.Track
+import com.wally.musesick.ui.components.AppleMusicCard
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,7 +140,7 @@ fun StreamTab(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = if (searchQuery.isNotEmpty()) "Searching..." else "Loading artists...",
@@ -250,9 +254,8 @@ fun StreamTab(
 
                 // "Manage Artists" button spanning full width
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-                    FilledTonalButton(
+                    AppleMusicSecondaryButton(
                         onClick = onChangeArtistsClick,
-                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp)
@@ -266,7 +269,8 @@ fun StreamTab(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Manage Artists (${visibleArtists.size} active)",
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -281,12 +285,12 @@ private fun MaterialArtistCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ElevatedCard(
+    AppleMusicCard(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp)
+            .height(200.dp),
+        shape = RoundedCornerShape(20.dp),
+        onClick = onClick
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Artist photo background
@@ -364,10 +368,11 @@ fun SearchArtistListItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -427,10 +432,11 @@ fun SearchAlbumListItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

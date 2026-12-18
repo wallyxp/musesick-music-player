@@ -45,6 +45,12 @@ import androidx.compose.material3.TextButton
 import com.wally.musesick.ui.components.AppleMenuBg
 import com.wally.musesick.ui.components.AppleMenuDestructiveRed
 import com.wally.musesick.ui.components.AppleMenuMutedText
+import com.wally.musesick.ui.components.AppleMusicDialog
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
+import com.wally.musesick.ui.components.LocalMetroFontSizes
+import com.wally.musesick.ui.components.rememberAppHaptics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +59,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import com.wally.musesick.R
 import com.wally.musesick.model.AppTheme
@@ -81,6 +89,7 @@ fun RecentlyPlayedScreen(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val haptics = rememberAppHaptics()
     var showClearConfirmDialog by remember { mutableStateOf(false) }
 
     val isAtBottom by remember {
@@ -100,13 +109,12 @@ fun RecentlyPlayedScreen(
     }
 
     if (showClearConfirmDialog) {
-        AlertDialog(
+        AppleMusicDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            containerColor = AppleMenuBg,
-            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = "Clear History",
+                    fontSize = 19.sp,
                     color = androidx.compose.ui.graphics.Color.White,
                     fontWeight = FontWeight.Bold
                 )
@@ -114,22 +122,25 @@ fun RecentlyPlayedScreen(
             text = {
                 Text(
                     text = "Are you sure you want to clear your recently played songs?",
+                    fontSize = 14.sp,
                     color = AppleMenuMutedText
                 )
             },
             confirmButton = {
-                TextButton(
+                AppleMusicPrimaryButton(
                     onClick = {
                         showClearConfirmDialog = false
                         onClearAll()
-                    }
+                    },
+                    containerColor = AppleMenuDestructiveRed,
+                    contentColor = androidx.compose.ui.graphics.Color.White
                 ) {
-                    Text("Clear", color = AppleMenuDestructiveRed, fontWeight = FontWeight.SemiBold)
+                    Text("Clear", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel", color = AppleMenuMutedText)
+                AppleMusicSecondaryButton(onClick = { showClearConfirmDialog = false }) {
+                    Text("Cancel", fontWeight = FontWeight.Medium)
                 }
             }
         )
@@ -150,12 +161,13 @@ fun RecentlyPlayedScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassBackButton(onClick = onBack)
-                Spacer(modifier = Modifier.width(20.dp))
+                Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val isMetro = appTheme == AppTheme.METRO
                     Text(
-                        text = "Recently Played",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        text = if (isMetro) "recently played" else "Recently Played",
+                        style = if (isMetro) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge,
+                        fontWeight = if (isMetro) FontWeight.Light else FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -233,37 +245,39 @@ fun RecentlyPlayedScreen(
                     .padding(paddingValues),
                 contentPadding = PaddingValues(bottom = 160.dp)
             ) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = { onPlayAll(tracks) },
-                            modifier = Modifier.weight(1f)
+                if (appTheme != AppTheme.METRO) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Play All")
-                        }
+                            AppleMusicPrimaryButton(
+                                onClick = { onPlayAll(tracks) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Play All", fontWeight = FontWeight.SemiBold)
+                            }
 
-                        OutlinedButton(
-                            onClick = { onShuffleAll(tracks) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shuffle,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Shuffle")
+                            AppleMusicSecondaryButton(
+                                onClick = { onShuffleAll(tracks) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shuffle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Shuffle", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -280,8 +294,10 @@ fun RecentlyPlayedScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = { onTrackClick(track, tracks) },
-                                onLongClick = { onTrackLongClick?.invoke(track) }
+                                onClick = { haptics.trigger(AppHapticKind.CLICK) { onTrackClick(track, tracks) } },
+                                onLongClick = onTrackLongClick?.let { longAction ->
+                                    { haptics.trigger(AppHapticKind.LONG_PRESS) { longAction(track) } }
+                                }
                             )
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -298,8 +314,8 @@ fun RecentlyPlayedScreen(
                         // Thumbnail
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(if (appTheme == AppTheme.METRO) 52.dp else 48.dp)
+                                .clip(if (appTheme == AppTheme.METRO) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
@@ -340,10 +356,20 @@ fun RecentlyPlayedScreen(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         // Track Title & Artist
-                        Column(modifier = Modifier.weight(1f)) {
+                        val isMetroRecent = appTheme == AppTheme.METRO
+                        val metroFontSizes = LocalMetroFontSizes.current
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clipToBounds()
+                        ) {
                             Text(
                                 text = track.title,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = if (isMetroRecent) {
+                                    MaterialTheme.typography.bodyMedium.copy(fontSize = metroFontSizes.listTitleSp.sp)
+                                } else {
+                                    MaterialTheme.typography.bodyMedium
+                                },
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onBackground,
@@ -352,7 +378,11 @@ fun RecentlyPlayedScreen(
                             )
                             Text(
                                 text = track.artist,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = if (isMetroRecent) {
+                                    MaterialTheme.typography.bodySmall.copy(fontSize = metroFontSizes.listSubtitleSp.sp)
+                                } else {
+                                    MaterialTheme.typography.bodySmall
+                                },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

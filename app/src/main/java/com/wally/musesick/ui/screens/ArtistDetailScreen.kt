@@ -1,6 +1,9 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.AppHapticKind
+import com.wally.musesick.ui.components.LocalMetroFontSizes
 import com.wally.musesick.ui.components.ThemedIcon
+import com.wally.musesick.ui.components.rememberAppHaptics
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -43,8 +46,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -78,6 +81,7 @@ import com.wally.musesick.model.Album
 import com.wally.musesick.model.Artist
 import com.wally.musesick.model.Track
 import com.wally.musesick.repository.YouTubeRepository
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.GlassBackButton
 import com.wally.musesick.ui.theme.NothingRed
 
@@ -264,7 +268,7 @@ fun ArtistDetailScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = "Loading ${artist.name}...",
@@ -333,9 +337,8 @@ fun ArtistDetailScreen(
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                OutlinedButton(
-                                    onClick = { showAllAlbums = !showAllAlbums },
-                                    shape = RoundedCornerShape(20.dp)
+                                AppleMusicSecondaryButton(
+                                    onClick = { showAllAlbums = !showAllAlbums }
                                 ) {
                                     Icon(
                                         imageVector = if (showAllAlbums) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -344,7 +347,9 @@ fun ArtistDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (showAllAlbums) "Show Fewer Albums" else "See More Albums (${albums.size})"
+                                        text = if (showAllAlbums) "Show Fewer Albums" else "See More Albums (${albums.size})",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp
                                     )
                                 }
                             }
@@ -370,7 +375,7 @@ fun ArtistDetailScreen(
                         )
                         TextButton(
                             onClick = onSeeMoreSongs,
-                            shape = RoundedCornerShape(16.dp)
+                            shape = if (com.wally.musesick.ui.theme.LocalAppTheme.current == com.wally.musesick.model.AppTheme.METRO) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(16.dp)
                         ) {
                             Text(
                                 text = "See More",
@@ -449,40 +454,49 @@ fun ArtistDetailScreen(
                 .align(Alignment.TopStart)
         )
 
-        // 4. Circular Glassmorphism Favorite Button (pinned at top right)
+        // 4. Circular Favorite Button (pinned at top right)
         if (onToggleFavorite != null) {
-            val favBorder = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.45f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.32f)
+            val isMetroTopFav = com.wally.musesick.ui.theme.LocalAppTheme.current == com.wally.musesick.model.AppTheme.METRO
+            val favBorder = if (isMetroTopFav) {
+                androidx.compose.foundation.BorderStroke(1.7.dp, Color.White)
+            } else {
+                androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.32f)
+                        )
                     )
                 )
-            )
+            }
             androidx.compose.material3.Surface(
                 modifier = Modifier
                     .padding(top = statusBarTop + 8.dp, end = 20.dp)
                     .align(Alignment.TopEnd)
-                    .size(40.dp)
+                    .size(if (isMetroTopFav) 38.dp else 40.dp)
                     .clip(CircleShape)
                     .clickable { onToggleFavorite() },
                 shape = CircleShape,
-                color = Color(0x3D1A1A1A),
+                color = if (isMetroTopFav) Color.Black else Color(0x3D1A1A1A),
                 border = favBorder,
                 tonalElevation = 0.dp,
-                shadowElevation = 8.dp
+                shadowElevation = if (isMetroTopFav) 0.dp else 8.dp
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    ThemedIcon(
                         imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = if (isFavorite) "Remove from favourites" else "Add to favourites",
-                        tint = if (isFavorite) Color(0xFFD71921) else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        tint = when {
+                            isFavorite -> Color(0xFFD71921)
+                            isMetroTopFav -> Color.White
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(if (isMetroTopFav) 18.dp else 20.dp)
                     )
                 }
             }
@@ -564,18 +578,21 @@ fun AlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isMetroAlbum = com.wally.musesick.ui.theme.LocalAppTheme.current == com.wally.musesick.model.AppTheme.METRO
+    val haptics = rememberAppHaptics()
+    val albumShape = if (isMetroAlbum) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clip(albumShape)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
             .padding(bottom = 6.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(albumShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
@@ -631,12 +648,15 @@ fun SongListItem(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
+                onClick = { haptics.trigger(AppHapticKind.CLICK, onClick) },
+                onLongClick = onLongClick?.let { longAction ->
+                    { haptics.trigger(AppHapticKind.LONG_PRESS, longAction) }
+                }
             )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -664,10 +684,11 @@ fun SongListItem(
         }
 
         // Thumbnail
+        val isMetroSong = com.wally.musesick.ui.theme.LocalAppTheme.current == com.wally.musesick.model.AppTheme.METRO
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(if (isMetroSong) 50.dp else 44.dp)
+                .clip(if (isMetroSong) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
@@ -692,11 +713,20 @@ fun SongListItem(
         Spacer(modifier = Modifier.width(12.dp))
 
         // Title & Artist
-        Column(modifier = Modifier.weight(1f)) {
+        val metroFontSizes = LocalMetroFontSizes.current
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clipToBounds()
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (isMetroSong) {
+                        MaterialTheme.typography.bodyLarge.copy(fontSize = metroFontSizes.listTitleSp.sp)
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                     color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -715,7 +745,11 @@ fun SongListItem(
             }
             Text(
                 text = track.artist,
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (isMetroSong) {
+                    MaterialTheme.typography.bodyMedium.copy(fontSize = metroFontSizes.listSubtitleSp.sp)
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.wally.musesick.model.UserProfile
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.GlassBackButton
 import com.wally.musesick.ui.components.GlassBorderBrush
 import com.wally.musesick.ui.components.GlassBorderStroke
@@ -114,16 +116,11 @@ fun SettingsEditProfileScreen(
             )
 
             // Save Button in top bar (Dynamic Theme Color)
-            Button(
+            AppleMusicPrimaryButton(
                 onClick = {
                     onSaveProfile(nameInput, selectedImageUri, shouldRemoveAvatar)
                     onBack()
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
             ) {
                 Icon(
@@ -208,10 +205,8 @@ fun SettingsEditProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = { photoPickerLauncher.launch("image/*") },
-                        shape = RoundedCornerShape(16.dp),
-                        border = GlassBorderStroke
+                    AppleMusicSecondaryButton(
+                        onClick = { photoPickerLauncher.launch("image/*") }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
@@ -221,7 +216,8 @@ fun SettingsEditProfileScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (displayAvatarModel != null) "Change Photo" else "Choose Photo",
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
 

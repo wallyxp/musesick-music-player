@@ -45,17 +45,18 @@ fun UpdateDialog(
     currentVersion: String,
     downloadProgress: Float?,
     isDownloading: Boolean,
+    isReadyToInstall: Boolean = false,
+    canInstallPackages: Boolean = true,
     onUpdateClick: () -> Unit,
+    onInstallClick: () -> Unit = onUpdateClick,
     onDismiss: () -> Unit
 ) {
     val dynamicAccent = MaterialTheme.colorScheme.primary
 
-    AlertDialog(
+    AppleMusicDialog(
         onDismissRequest = {
             if (!isDownloading) onDismiss()
         },
-        containerColor = AppleMenuBg,
-        shape = RoundedCornerShape(18.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -172,35 +173,41 @@ fun UpdateDialog(
         },
         confirmButton = {
             if (!isDownloading) {
-                Button(
-                    onClick = onUpdateClick,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dynamicAccent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Update Now", fontWeight = FontWeight.SemiBold)
+                if (isReadyToInstall) {
+                    AppleMusicPrimaryButton(
+                        onClick = onInstallClick,
+                        containerColor = dynamicAccent
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (canInstallPackages) "Install Update" else "Allow Install Permission",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    AppleMusicPrimaryButton(
+                        onClick = onUpdateClick,
+                        containerColor = dynamicAccent
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Update Now", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         },
         dismissButton = {
             if (!isDownloading) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, AppleMenuHairline),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = AppleMenuCardBg,
-                        contentColor = Color.White
-                    )
-                ) {
+                AppleMusicSecondaryButton(onClick = onDismiss) {
                     Text("Later", fontWeight = FontWeight.Medium)
                 }
             }

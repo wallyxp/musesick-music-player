@@ -62,6 +62,7 @@ import com.wally.musesick.ui.components.AppleMenuHeader
 import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import com.wally.musesick.ui.components.AppleMenuMutedText
 import com.wally.musesick.ui.components.AppleMenuSectionHeader
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
 import com.wally.musesick.ui.components.appleMenuTextFieldColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,18 +118,14 @@ fun ArtistManagerSheet(
                     colors = appleMenuTextFieldColors()
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Button(
+                AppleMusicPrimaryButton(
                     onClick = {
                         if (newArtistName.isNotBlank()) {
                             onAddArtist(newArtistName.trim())
                             newArtistName = ""
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dynamicAccent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
+                    containerColor = dynamicAccent,
                     modifier = Modifier.height(54.dp)
                 ) {
                     Icon(imageVector = Icons.Default.Add, contentDescription = "Add")
@@ -232,16 +229,12 @@ fun ArtistManagerSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Button(
+            AppleMusicPrimaryButton(
                 onClick = onDismiss,
+                containerColor = dynamicAccent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = dynamicAccent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                    .height(50.dp)
             ) {
                 Text("Save & Apply", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }

@@ -1,6 +1,8 @@
 package com.wally.musesick.ui.screens
 
+import com.wally.musesick.ui.components.AppHapticKind
 import com.wally.musesick.ui.components.ThemedIcon
+import com.wally.musesick.ui.components.rememberAppHaptics
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
@@ -70,8 +73,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import com.wally.musesick.ui.components.MetroCirclingDots
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,7 +112,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.wally.musesick.model.Album
 import com.wally.musesick.model.Artist
-import com.wally.musesick.model.NewSongReelItem
 import com.wally.musesick.model.Playlist
 import com.wally.musesick.model.Track
 import com.wally.musesick.repository.YouTubeRepository
@@ -119,9 +121,12 @@ import com.wally.musesick.ui.components.AppleMenuGroup
 import com.wally.musesick.ui.components.AppleMenuHairline
 import com.wally.musesick.ui.components.AppleMenuInsetDivider
 import com.wally.musesick.ui.components.AppleMenuMutedText
+import com.wally.musesick.ui.components.AppleMusicCard
+import com.wally.musesick.ui.components.AppleMusicDialog
+import com.wally.musesick.ui.components.AppleMusicPrimaryButton
+import com.wally.musesick.ui.components.AppleMusicSecondaryButton
 import com.wally.musesick.ui.components.ForYouSection
 import com.wally.musesick.ui.components.LocalAnimationsEnabled
-import com.wally.musesick.ui.components.NewSongsReelsFeed
 import com.wally.musesick.ui.theme.NothingRed
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -133,7 +138,6 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ForYouTab(
-    newSongReels: List<NewSongReelItem>,
     favoriteArtists: List<Artist>,
     playlists: List<Playlist>,
     suggestedPlaylists: List<Playlist> = emptyList(),
@@ -142,14 +146,6 @@ fun ForYouTab(
     isLoadingMoreSuggestedAlbums: Boolean = false,
     onLoadMoreSuggestedAlbums: () -> Unit = {},
     isSuggestedPlaylistsLoading: Boolean = false,
-    isNewSongsLoading: Boolean = false,
-    isReelsPlaybackAllowed: Boolean = true,
-    isReelsMuted: Boolean = false,
-    onToggleReelsMute: () -> Unit = {},
-    onPlayFullSongFromReel: (Track, List<Track>) -> Unit = { _, _ -> },
-    onEnsureReelResolved: (Int) -> Unit = {},
-    onLoadMoreNewSongs: () -> Unit = {},
-    onRefreshNewSongs: () -> Unit = {},
     selectedSection: ForYouSection = ForYouSection.SUGGESTED_FOR_YOU,
     availableSections: List<ForYouSection> = ForYouSection.entries,
     onSectionSelected: (ForYouSection) -> Unit = {},
@@ -164,6 +160,7 @@ fun ForYouTab(
     loadingArtistRadioId: String? = null,
     onPlaylistClick: (Playlist) -> Unit,
     onPlayPlaylistDirect: (Playlist) -> Unit = { onPlaylistClick(it) },
+    onAddPlaylistToLibrary: ((Playlist) -> Unit)? = null,
     onAlbumClick: (Album) -> Unit = {},
     onPlayAlbum: (Album) -> Unit = onAlbumClick,
     onShareAlbum: (Album) -> Unit = {},
@@ -173,7 +170,6 @@ fun ForYouTab(
     onShareTrack: (Track) -> Unit = {},
     onAddTrackToPlaylist: (Track) -> Unit = {},
     suggestedListState: LazyListState = rememberLazyListState(),
-    reelsPagerState: PagerState = rememberPagerState(pageCount = { maxOf(newSongReels.size, 1) }),
     playlistsListState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -322,8 +318,10 @@ fun ForYouTab(
     }
 
     peekPlaylist?.let { mix ->
+        val mixInLibrary = playlists.any { it.title.equals(mix.title, ignoreCase = true) }
         MixPeekPreviewDialog(
             playlist = mix,
+            isInLibrary = mixInLibrary,
             onDismiss = { peekPlaylist = null },
             onPlayMix = {
                 peekPlaylist = null
@@ -332,6 +330,11 @@ fun ForYouTab(
             onOpenMix = {
                 peekPlaylist = null
                 onPlaylistClick(mix)
+            },
+            onAddToLibrary = onAddPlaylistToLibrary?.let { addFn ->
+                {
+                    addFn(mix)
+                }
             },
             onTrackClick = { track ->
                 peekPlaylist = null
@@ -401,32 +404,6 @@ fun ForYouTab(
                 }
             }
 
-            ForYouSection.NEW_SONGS -> {
-                val isReelsActive = isReelsPlaybackAllowed &&
-                    sections.getOrNull(sectionPagerState.settledPage) == ForYouSection.NEW_SONGS
-                NewSongsReelsFeed(
-                    reels = newSongReels,
-                    pagerState = reelsPagerState,
-                    isActive = isReelsActive,
-                    isMuted = isReelsMuted,
-                    isLoading = isNewSongsLoading,
-                    isOffline = isOffline,
-                    lovedTrackIds = lovedTrackIds,
-                    onEnsureReelResolved = onEnsureReelResolved,
-                    onLoadMore = onLoadMoreNewSongs,
-                    onRefresh = onRefreshNewSongs,
-                    onToggleMute = onToggleReelsMute,
-                    onPlayFullSong = { track ->
-                        onPlayFullSongFromReel(track, newSongReels.map { it.track })
-                    },
-                    onToggleLove = onToggleLove,
-                    onBookmarkClick = onAddTrackToPlaylist,
-                    onShareClick = onShareTrack,
-                    onMoreClick = { track -> onSongLongClick?.invoke(track) },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
             ForYouSection.PLAYLISTS -> LazyColumn(
                 state = playlistsListState,
                 modifier = Modifier.fillMaxSize(),
@@ -452,15 +429,12 @@ private fun LazyListScope.offlineBannerItem(
     onGoToDownloads: (() -> Unit)?
 ) {
     item(key = "offline_banner", contentType = "offline_banner") {
-        ElevatedCard(
+        AppleMusicCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clickable { onGoToDownloads?.invoke() },
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-            )
+            onClick = { onGoToDownloads?.invoke() }
         ) {
             Row(
                 modifier = Modifier
@@ -497,16 +471,13 @@ private fun LazyListScope.offlineBannerItem(
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                FilledTonalButton(
+                AppleMusicPrimaryButton(
                     onClick = { onGoToDownloads?.invoke() },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = NothingRed,
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    containerColor = NothingRed,
+                    contentColor = Color.White,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text("Downloads", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Downloads", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -657,10 +628,9 @@ private fun LazyListScope.suggestedForYouItems(
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.End
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
+                MetroCirclingDots(
+                    ringSize = 18.dp,
+                    dotRadius = 1.6.dp
                 )
             }
         }
@@ -693,13 +663,8 @@ private fun LazyListScope.suggestedForYouItems(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    Button(
-                        onClick = onManageFavoriteArtists,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                    AppleMusicPrimaryButton(
+                        onClick = onManageFavoriteArtists
                     ) {
                         Text("Pick Artists", fontWeight = FontWeight.SemiBold)
                     }
@@ -889,10 +854,9 @@ private fun LazyListScope.suggestedForYouItems(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
+                MetroCirclingDots(
+                    ringSize = 18.dp,
+                    dotRadius = 1.6.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -1038,6 +1002,7 @@ private fun AlbumInstagramPostCard(
     onPlayAlbum: () -> Unit,
     onShareAlbum: () -> Unit
 ) {
+    val haptics = rememberAppHaptics()
     val artwork = remember(album.id, album.thumbnailUrl) {
         YouTubeRepository.toHighResThumbnailUrl(album.thumbnailUrl) ?: album.thumbnailUrl
     }
@@ -1050,7 +1015,7 @@ private fun AlbumInstagramPostCard(
             .clip(RoundedCornerShape(18.dp))
             .background(AppleMenuCardBg)
             .border(0.5.dp, AppleMenuHairline, RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpenAlbum)
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onOpenAlbum) }
     ) {
         // 1. Full-bleed HD Album Cover
         if (!artwork.isNullOrEmpty()) {
@@ -1185,7 +1150,7 @@ private fun AlbumInstagramPostCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onPlayAlbum,
+                    onClick = { haptics.trigger(AppHapticKind.CLICK, onPlayAlbum) },
                     modifier = Modifier.size(38.dp)
                 ) {
                     ThemedIcon(
@@ -1196,7 +1161,7 @@ private fun AlbumInstagramPostCard(
                     )
                 }
                 IconButton(
-                    onClick = onOpenAlbum,
+                    onClick = { haptics.trigger(AppHapticKind.CLICK, onOpenAlbum) },
                     modifier = Modifier.size(38.dp)
                 ) {
                     ThemedIcon(
@@ -1207,7 +1172,7 @@ private fun AlbumInstagramPostCard(
                     )
                 }
                 IconButton(
-                    onClick = onShareAlbum,
+                    onClick = { haptics.trigger(AppHapticKind.CLICK, onShareAlbum) },
                     modifier = Modifier.size(38.dp)
                 ) {
                     ThemedIcon(
@@ -1427,18 +1392,18 @@ private fun ExploreBentoTile(
 @Composable
 private fun MixPeekPreviewDialog(
     playlist: Playlist,
+    isInLibrary: Boolean = false,
     onDismiss: () -> Unit,
     onPlayMix: () -> Unit,
     onOpenMix: () -> Unit,
+    onAddToLibrary: (() -> Unit)? = null,
     onTrackClick: (Track) -> Unit
 ) {
     val dynamicAccent = MaterialTheme.colorScheme.primary
     val previewTracks = playlist.tracks.take(4)
 
-    AlertDialog(
+    AppleMusicDialog(
         onDismissRequest = onDismiss,
-        containerColor = AppleMenuBg,
-        shape = RoundedCornerShape(18.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -1528,22 +1493,43 @@ private fun MixPeekPreviewDialog(
                     }
                 }
             }
+            if (onAddToLibrary != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                AppleMusicSecondaryButton(
+                    onClick = { if (!isInLibrary) onAddToLibrary() },
+                    enabled = !isInLibrary,
+                    tinted = !isInLibrary,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (isInLibrary) Icons.Default.Check else Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isInLibrary) "In Library" else "Add to Library",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         },
         confirmButton = {
-            Button(
+            AppleMusicPrimaryButton(
                 onClick = onPlayMix,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = dynamicAccent,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                containerColor = dynamicAccent
             ) {
                 Text("Play Mix", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onOpenMix) {
-                Text("Open Mix", color = dynamicAccent, fontWeight = FontWeight.Medium)
+            AppleMusicSecondaryButton(
+                onClick = onOpenMix,
+                tinted = true,
+                tintColor = dynamicAccent
+            ) {
+                Text("Open Mix", fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -1556,10 +1542,11 @@ private fun SavedCollectionCard(
     modifier: Modifier = Modifier
 ) {
     val dynamicAccent = MaterialTheme.colorScheme.primary
+    val haptics = rememberAppHaptics()
     val isLovedPlaylist = playlist.title.equals("Loved Songs", ignoreCase = true)
 
     Column(
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier.clickable { haptics.trigger(AppHapticKind.CLICK, onClick) }
     ) {
         Box(
             modifier = Modifier
@@ -1787,10 +1774,11 @@ private fun ArtistStoryItem(
         dashPulse = 0f
     }
 
+    val haptics = rememberAppHaptics()
     Column(
         modifier = Modifier
             .width(78.dp)
-            .clickable(onClick = onClick),
+            .clickable { haptics.trigger(AppHapticKind.CLICK, onClick) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(

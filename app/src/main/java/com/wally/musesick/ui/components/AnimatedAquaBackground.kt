@@ -75,10 +75,16 @@ private val OCEAN_FRONT_BUBBLES = listOf(
 @Composable
 fun AnimatedAquaBackground(
     animationsEnabled: Boolean,
+    wallpaperOpacity: Float = 0.42f,
     modifier: Modifier = Modifier
 ) {
+    val clampedOpacity = wallpaperOpacity.coerceIn(0f, 1f)
     if (!animationsEnabled) {
-        Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
             Image(
                 painter = painterResource(id = R.drawable.darugami),
                 contentDescription = null,
@@ -87,14 +93,10 @@ fun AnimatedAquaBackground(
                     .graphicsLayer {
                         scaleX = 1.03f
                         scaleY = 1.03f
+                        alpha = clampedOpacity
                     }
                     .clipToBounds(),
                 contentScale = ContentScale.Crop
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.68f))
             )
         }
         return
@@ -138,10 +140,16 @@ fun AnimatedAquaBackground(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .background(Color.Black)
             .clipToBounds()
     ) {
         val fullWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = clampedOpacity }
+        ) {
         val fgAspect = 1335f / 995f
         val fgFrac = 0.96f
         val fgWidthPx = fullWidthPx * fgFrac
@@ -316,18 +324,19 @@ fun AnimatedAquaBackground(
             }
         }
 
-        // Deep-sea OLED contrast vignette so frosted cards & typography stay razor sharp
+        // Light contrast vignette at edges so foreground typography stays crisp even at high opacity
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.72f),
-                        0.28f to Color.Black.copy(alpha = 0.56f),
-                        0.70f to Color.Black.copy(alpha = 0.58f),
-                        1.00f to Color.Black.copy(alpha = 0.78f)
+                        0.00f to Color.Black.copy(alpha = 0.24f),
+                        0.30f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1.00f to Color.Black.copy(alpha = 0.28f)
                     )
                 )
         )
+        }
     }
 }

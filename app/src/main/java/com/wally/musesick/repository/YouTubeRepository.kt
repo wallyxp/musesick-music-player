@@ -33,7 +33,8 @@ data class AudioStreamInfo(
     val mimeType: String,
     val bitrate: Long,
     val durationMs: Long,
-    val contentLength: Long
+    val contentLength: Long,
+    val userAgent: String = YouTubeRepository.DEFAULT_ANDROID_STREAM_USER_AGENT
 )
 
 data class VideoMatchResult(
@@ -2458,7 +2459,11 @@ class YouTubeRepository {
         }
     }
 
-    private fun extractStreamFromJson(json: JSONObject): AudioStreamInfo? {
+    private fun extractStreamFromJson(
+        json: JSONObject,
+        targetMaxBitrateBps: Long = Long.MAX_VALUE,
+        userAgent: String = DEFAULT_ANDROID_STREAM_USER_AGENT
+    ): AudioStreamInfo? {
         val status = json.optJSONObject("playabilityStatus")?.optString("status")
         if (status != "OK") {
             return null
@@ -2466,8 +2471,88 @@ class YouTubeRepository {
 
         val streamingData = json.optJSONObject("streamingData") ?: return null
 
-        // 1. Prioritize progressive formats (e.g. itag 18 = 360p MP4 container with embedded AAC stereo audio).
-        // Progressive formats include 'ratebypass=yes', allowing continuous HTTP GET stream downloads of the entire track.
+        val adaptiveFormats = streamingData.optJSONArray("adaptiveFormats")
+        // When user requested a capped quality (Normal / Data Saver), select best matching adaptive audio stream first
+        if (targetMaxBitrateBps < Long.MAX_VALUE && adaptiveFormats != null) {
+            var bestCapped: JSONObject? = null
+            var bestCappedBitrate = -1L
+            var lowestFallback: JSONObject? = null
+            var lowestFallbackBitrate = Long.MAX_VALUE
+
+            for (i in 0 until adaptiveFormats.length()) {
+                val format = adaptiveFormats.getJSONObject(i)
+                val mimeType = format.optString("mimeType", "")
+                val url = format.optString("url", "")
+                if (mimeType.startsWith("audio/") && url.isNotEmpty()) {
+                    val bitrate = format.optLong("bitrate", 0L)
+                    if (bitrate in 1..targetMaxBitrateBps && bitrate > bestCappedBitrate) {
+                        bestCappedBitrate = bitrate
+                        bestCapped = format
+                    }
+                    if (bitrate in 1 until lowestFallbackBitrate) {
+                        lowestFallbackBitrate = bitrate
+                        lowestFallback = format
+                    }
+                }
+            }
+            val chosen = bestCapped ?: lowestFallback
+            if (chosen != null) {
+                return AudioStreamInfo(
+                    url = chosen.getString("url"),
+                    itag = chosen.optInt("itag", 140),
+                    mimeType = chosen.optString("mimeType", "audio/mp4"),
+                    bitrate = chosen.optLong("bitrate", 128000L),
+                    durationMs = chosen.optLong("approxDurationMs", 0L),
+                    contentLength = chosen.optLong("contentLength", 0L),
+                    userAgent = userAgent
+                )
+            }
+        }
+
+        // 1. Prioritize direct audio/mp4 (itag 140) and high-bitrate adaptive audio streams cleanly
+        if (adaptiveFormats != null) {
+            var bestMp4Audio: JSONObject? = null
+            var bestMp4Bitrate = -1L
+            var bestAnyAudio: JSONObject? = null
+            var bestAnyBitrate = -1L
+
+            for (i in 0 until adaptiveFormats.length()) {
+                val format = adaptiveFormats.getJSONObject(i)
+                val mimeType = format.optString("mimeType", "")
+                val url = format.optString("url", "")
+                if (mimeType.startsWith("audio/") && url.isNotEmpty()) {
+                    val itag = format.optInt("itag")
+                    val bitrate = format.optLong("bitrate", 0L)
+                    if (itag == 140) {
+                        bestMp4Audio = format
+                        break
+                    }
+                    if (mimeType.contains("audio/mp4") && bitrate > bestMp4Bitrate) {
+                        bestMp4Bitrate = bitrate
+                        bestMp4Audio = format
+                    }
+                    if (bitrate > bestAnyBitrate) {
+                        bestAnyBitrate = bitrate
+                        bestAnyAudio = format
+                    }
+                }
+            }
+
+            val chosenAudio = bestMp4Audio ?: bestAnyAudio
+            if (chosenAudio != null) {
+                return AudioStreamInfo(
+                    url = chosenAudio.getString("url"),
+                    itag = chosenAudio.optInt("itag", 140),
+                    mimeType = chosenAudio.optString("mimeType", "audio/mp4"),
+                    bitrate = chosenAudio.optLong("bitrate", 128000L),
+                    durationMs = chosenAudio.optLong("approxDurationMs", 0L),
+                    contentLength = chosenAudio.optLong("contentLength", 0L),
+                    userAgent = userAgent
+                )
+            }
+        }
+
+        // 2. Fallback to progressive formats (e.g. itag 18)
         val formats = streamingData.optJSONArray("formats")
         if (formats != null) {
             var bestProg: JSONObject? = null
@@ -2493,43 +2578,8 @@ class YouTubeRepository {
                     mimeType = bestProg.optString("mimeType", "video/mp4"),
                     bitrate = bestProg.optLong("bitrate", 128000L),
                     durationMs = bestProg.optLong("approxDurationMs", 0L),
-                    contentLength = bestProg.optLong("contentLength", 0L)
-                )
-            }
-        }
-
-        // 2. Fallback to adaptiveFormats if available with direct url
-        val adaptiveFormats = streamingData.optJSONArray("adaptiveFormats")
-        if (adaptiveFormats != null) {
-            var bestAudio: JSONObject? = null
-            var bestBitrate: Long = 0L
-
-            for (i in 0 until adaptiveFormats.length()) {
-                val format = adaptiveFormats.getJSONObject(i)
-                val mimeType = format.optString("mimeType", "")
-                val url = format.optString("url", "")
-                if (mimeType.startsWith("audio/") && url.isNotEmpty()) {
-                    val itag = format.optInt("itag")
-                    val bitrate = format.optLong("bitrate", 0L)
-                    if (itag == 140) {
-                        bestAudio = format
-                        break
-                    }
-                    if (bitrate > bestBitrate) {
-                        bestBitrate = bitrate
-                        bestAudio = format
-                    }
-                }
-            }
-
-            if (bestAudio != null) {
-                return AudioStreamInfo(
-                    url = bestAudio.getString("url"),
-                    itag = bestAudio.optInt("itag", 140),
-                    mimeType = bestAudio.optString("mimeType", "audio/mp4"),
-                    bitrate = bestAudio.optLong("bitrate", 128000L),
-                    durationMs = bestAudio.optLong("approxDurationMs", 0L),
-                    contentLength = bestAudio.optLong("contentLength", 0L)
+                    contentLength = bestProg.optLong("contentLength", 0L),
+                    userAgent = userAgent
                 )
             }
         }
@@ -2537,49 +2587,202 @@ class YouTubeRepository {
         return null
     }
 
-    suspend fun extractAudioStreamUrl(videoId: String): AudioStreamInfo? = withContext(Dispatchers.IO) {
-        val clientConfigs = listOf(
-            // Tier 1: Android v21.26.364 - returns progressive itag 18 stream with ratebypass=yes
-            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidContext("21.26.364")),
-            // Tier 2: Android v20.10.38 - reliable fallback for music tracks
-            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidContext("20.10.38")),
-            // Tier 3: Android VR v1.65.10 - fallback for standard YouTube videos
-            Pair("https://www.youtube.com/youtubei/v1/player", createAndroidVrContext("1.65.10")),
-            // Tier 4: Music endpoint fallback
-            Pair("https://music.youtube.com/youtubei/v1/player", createAndroidContext("21.26.364"))
+    private fun fetchYouTubePlayerSession(videoId: String): Pair<String, Int>? {
+        val now = System.currentTimeMillis()
+        val existingVis = cachedPlayerVisitorData
+        val existingSts = cachedPlayerSts
+        if (!existingVis.isNullOrBlank() && existingSts > 0 && (now - cachedPlayerSessionAtMs) < 15 * 60 * 1000L) {
+            return existingVis to existingSts
+        }
+        return try {
+            val url = URL("https://www.youtube.com/watch?v=$videoId")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("User-Agent", WEB_USER_AGENT)
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val html = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            val vis = Regex(""""visitorData"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1).orEmpty()
+            val sts = Regex(""""STS"\s*:\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            if (vis.isNotBlank() && sts > 0) {
+                cachedPlayerVisitorData = vis
+                cachedPlayerSts = sts
+                cachedPlayerSessionAtMs = now
+                vis to sts
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("YouTubeRepository", "Failed fetching player session: ${e.message}")
+            null
+        }
+    }
+
+    private fun executeCleanPlayerRequest(
+        urlStr: String,
+        payload: JSONObject,
+        userAgent: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
+        return try {
+            val url = URL(urlStr)
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", userAgent)
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            OutputStreamWriter(connection.outputStream).use { writer ->
+                writer.write(payload.toString())
+                writer.flush()
+            }
+            if (connection.responseCode == 200) {
+                BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("YouTubeRepository", "Clean player request failed: ${e.message}")
+            null
+        }
+    }
+
+    suspend fun extractAudioStreamCandidates(
+        videoId: String,
+        targetMaxBitrateBps: Long = Long.MAX_VALUE
+    ): List<AudioStreamInfo> = withContext(Dispatchers.IO) {
+        val candidates = mutableListOf<AudioStreamInfo>()
+
+        // Tier 1: VISIONOS with fresh visitorData & signatureTimestamp (unthrottled full Range audio streams)
+        try {
+            val session = fetchYouTubePlayerSession(videoId)
+            if (session != null) {
+                val (vis, sts) = session
+                val visionClient = JSONObject().apply {
+                    put("clientName", "VISIONOS")
+                    put("clientVersion", "1.02")
+                    put("deviceMake", "Apple")
+                    put("deviceModel", "RealityDevice17,1")
+                    put("userAgent", VISIONOS_USER_AGENT)
+                    put("osName", "visionOS")
+                    put("osVersion", "26.5.23O471")
+                    put("hl", "en")
+                    put("visitorData", vis)
+                }
+                val visionPayload = JSONObject().apply {
+                    put("context", JSONObject().put("client", visionClient))
+                    put("videoId", videoId)
+                    put(
+                        "playbackContext",
+                        JSONObject().put(
+                            "contentPlaybackContext",
+                            JSONObject()
+                                .put("html5Preference", "HTML5_PREF_WANTS")
+                                .put("signatureTimestamp", sts)
+                        )
+                    )
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                }
+                val jsonStr = executeCleanPlayerRequest(
+                    urlStr = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                    payload = visionPayload,
+                    userAgent = VISIONOS_USER_AGENT,
+                    extraHeaders = mapOf(
+                        "Origin" to "https://www.youtube.com",
+                        "X-Goog-Visitor-Id" to vis,
+                        "X-YouTube-Client-Name" to "101",
+                        "X-YouTube-Client-Version" to "1.02"
+                    )
+                )
+                if (jsonStr != null) {
+                    val json = JSONObject(jsonStr)
+                    extractStreamFromJson(json, targetMaxBitrateBps, VISIONOS_USER_AGENT)?.let {
+                        android.util.Log.d("YouTubeRepository", "Resolved VISIONOS stream for $videoId (itag=${it.itag})")
+                        candidates.add(it)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("YouTubeRepository", "VISIONOS resolution failed for $videoId: ${e.message}")
+        }
+
+        // Fallback InnerTube mobile clients with exact matching User-Agents
+        val fallbackClients = listOf(
+            Triple(
+                "https://www.youtube.com/youtubei/v1/player",
+                JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "IOS")
+                        put("clientVersion", "20.10.4")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "iPhone16,2")
+                        put("osName", "iPhone")
+                        put("osVersion", "18.3.2.22D82")
+                        put("hl", "en")
+                        put("gl", "US")
+                    })
+                },
+                IOS_USER_AGENT
+            ),
+            Triple(
+                "https://www.youtube.com/youtubei/v1/player",
+                createAndroidContext("20.10.38"),
+                "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+            ),
+            Triple(
+                "https://www.youtube.com/youtubei/v1/player",
+                createAndroidContext("21.26.364"),
+                DEFAULT_ANDROID_STREAM_USER_AGENT
+            ),
+            Triple(
+                "https://music.youtube.com/youtubei/v1/player",
+                createAndroidContext("20.10.38"),
+                "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+            )
         )
 
-        for ((endpoint, clientContext) in clientConfigs) {
+        for ((endpoint, clientContext, clientUa) in fallbackClients) {
             try {
                 val payload = JSONObject().apply {
                     put("context", clientContext)
                     put("videoId", videoId)
                 }
-
-                val jsonStr = executeInnerTubeRequest(endpoint, payload)
+                val jsonStr = executeCleanPlayerRequest(
+                    urlStr = endpoint,
+                    payload = payload,
+                    userAgent = clientUa,
+                    extraHeaders = mapOf("X-Goog-Api-Format-Version" to "2")
+                )
                 if (jsonStr != null) {
                     val json = JSONObject(jsonStr)
-                    val status = json.optJSONObject("playabilityStatus")?.optString("status")
-                    if (status == "OK") {
-                        val streamInfo = extractStreamFromJson(json)
-                        if (streamInfo != null) {
-                            android.util.Log.d(
-                                "YouTubeRepository",
-                                "Resolved audio stream for $videoId (itag=${streamInfo.itag}, mime=${streamInfo.mimeType})"
-                            )
-                            return@withContext streamInfo
+                    extractStreamFromJson(json, targetMaxBitrateBps, clientUa)?.let { info ->
+                        if (candidates.none { it.url == info.url }) {
+                            candidates.add(info)
                         }
-                    } else {
-                        android.util.Log.w("YouTubeRepository", "Client status for $videoId: $status")
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.w("YouTubeRepository", "Stream resolution attempt failed for $videoId: ${e.message}")
+                android.util.Log.w("YouTubeRepository", "Fallback stream resolution failed for $videoId: ${e.message}")
             }
         }
 
-        android.util.Log.e("YouTubeRepository", "Failed to extract audio stream for $videoId across all tiers")
-        null
+        if (candidates.isEmpty()) {
+            android.util.Log.e("YouTubeRepository", "Failed to extract audio stream for $videoId across all tiers")
+        }
+        candidates
+    }
+
+    suspend fun extractAudioStreamUrl(
+        videoId: String,
+        targetMaxBitrateBps: Long = Long.MAX_VALUE
+    ): AudioStreamInfo? {
+        return extractAudioStreamCandidates(videoId, targetMaxBitrateBps).firstOrNull()
     }
 
     /**
@@ -3760,6 +3963,18 @@ class YouTubeRepository {
 
             return score
         }
+        const val DEFAULT_ANDROID_STREAM_USER_AGENT = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip"
+        private const val IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        private const val VISIONOS_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        private const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+
+        @Volatile
+        private var cachedPlayerVisitorData: String? = null
+        @Volatile
+        private var cachedPlayerSts: Int = 0
+        @Volatile
+        private var cachedPlayerSessionAtMs: Long = 0L
+
         val DEFAULT_INITIAL_ARTISTS = listOf(
             Artist(
                 id = "polyphia",

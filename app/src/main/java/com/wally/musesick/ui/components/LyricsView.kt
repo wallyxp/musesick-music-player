@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,10 +84,10 @@ fun LyricsView(
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(24.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = textColor,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(40.dp)
+                    MetroCirclingDots(
+                        dotColor = Color.White,
+                        ringSize = 40.dp,
+                        dotRadius = 3.0.dp
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(

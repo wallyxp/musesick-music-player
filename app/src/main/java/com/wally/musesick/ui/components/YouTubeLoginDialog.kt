@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -377,7 +376,7 @@ fun YouTubeLoginDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                MetroCirclingDots(ringSize = 38.dp, dotRadius = 2.8.dp)
                                 Spacer(modifier = Modifier.padding(top = 12.dp))
                                 Text(
                                     text = "Completing Google Verification...",
