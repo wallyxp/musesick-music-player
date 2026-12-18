@@ -87,6 +87,7 @@ fun AnimatedAlbumArtwork(
         }
 
         if (animationsEnabled && !animatedArtworkUrl.isNullOrBlank()) {
+            var attachedPlayerView by remember { mutableStateOf<PlayerView?>(null) }
             val exoPlayer = remember(animatedArtworkUrl) {
                 ExoPlayer.Builder(context).build().apply {
                     volume = 0f
@@ -116,6 +117,11 @@ fun AnimatedAlbumArtwork(
                         if (playbackState == Player.STATE_READY) {
                             isFirstFrameRendered = true
                         }
+                        attachedPlayerView?.let { pv -> pv.post { pv.keepScreenOn = false } }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        attachedPlayerView?.let { pv -> pv.post { pv.keepScreenOn = false } }
                     }
 
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -147,15 +153,21 @@ fun AnimatedAlbumArtwork(
                         null,
                         false
                     ) as PlayerView).apply {
+                        keepScreenOn = false
                         player = exoPlayer
+                        attachedPlayerView = this
                     }
                 },
                 update = { view ->
+                    attachedPlayerView = view
+                    view.keepScreenOn = false
                     if (view.player !== exoPlayer) {
                         view.player = exoPlayer
                     }
                 },
                 onRelease = { view ->
+                    if (attachedPlayerView === view) attachedPlayerView = null
+                    view.keepScreenOn = false
                     view.player = null
                 },
                 modifier = Modifier
